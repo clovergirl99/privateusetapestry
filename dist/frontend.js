@@ -121,6 +121,48 @@ function parentChat(roots, choice, active) {
   return roots.find((r) => r.chatId === choice) || roots.find((r) => choice !== "*" && indexTree(r).nodes.has(choice)) || roots.find((r) => indexTree(r).nodes.has(active || "")) || roots[0];
 }
 
+// src/message-actions.ts
+class MessageDeleteError extends Error {
+  removed;
+  constructor(message, removed) {
+    super(message);
+    this.removed = removed;
+  }
+}
+async function deleteSelectedMessages(request, chatId, characterId, ids) {
+  const selected = [...new Set(ids)];
+  if (!selected.length)
+    return [];
+  if (selected.some((id) => typeof id !== "string" || !id.trim()))
+    throw new MessageDeleteError("Invalid message selection", []);
+  const path = "/chats/" + encodeURIComponent(chatId), removed = [];
+  try {
+    const chat = await request("GET", path);
+    if (chat?.id !== chatId || characterId && chat.character_id !== characterId)
+      throw Error("This chat changed. Reopen the reader before deleting messages.");
+    for (let offset = 0;offset < selected.length; offset += 500) {
+      const batch = selected.slice(offset, offset + 500), result = await request("POST", path + "/messages/bulk-delete", { message_ids: batch });
+      if (result?.success !== true || !Number.isInteger(result.deleted) || result.deleted < 0 || result.deleted > batch.length)
+        throw Error("Lumiverse did not confirm message deletion. Refresh to check its state.");
+      removed.push(...batch);
+    }
+    return removed;
+  } catch (error) {
+    throw new MessageDeleteError(error?.message || "Could not delete messages", removed);
+  }
+}
+function removeMessagesFromForest(roots, chatId, ids) {
+  const deleted = new Set(ids);
+  return roots.map((root) => {
+    const { nodes } = indexTree(root), copies = new Map;
+    for (const [id, node] of nodes)
+      copies.set(id, { ...node, messages: id === chatId ? node.messages.filter((m) => !deleted.has(m.id)).map((m, index) => ({ ...m, index })) : node.messages, children: [] });
+    for (const [id, node] of nodes)
+      copies.get(id).children = node.children.map((child) => copies.get(child.chatId)).filter((child) => !!child);
+    return copies.get(root.chatId);
+  });
+}
+
 // src/chat-actions.ts
 function changeForest(forest, id, action) {
   const nodes = new Map, parents = new Map;
@@ -201,6 +243,7 @@ var LIBRARY_CSS = `
 .bl-host.bl-popup{width:min(840px,calc(100vw - 32px));height:min(820px,calc(100dvh - 40px));max-width:calc(100vw - 32px);max-height:calc(100dvh - 40px);margin:auto;padding:0;border:1px solid var(--bl-line);border-radius:12px;box-shadow:0 18px 60px rgba(0,0,0,.22);overflow:hidden;container-type:normal}
 .bl-popup:not([open]){display:none!important}.bl-popup::backdrop{background:rgba(0,0,0,.35)}.bl-popup .bl-readerbody{flex:1;max-height:none;padding:16px;gap:14px}.bl-popup .bl-readerbar{padding:12px 16px}.bl-popup .bl-readername{font-size:14px}.bl-thread-message{background:var(--bl-bg);border:1px solid var(--bl-line);border-radius:9px;padding:12px;flex:0 0 auto}.bl-thread-message .bl-readertext{margin-top:8px}.bl-thread-message .bl-messagehead{flex-wrap:nowrap}.bl-host.bl-action-dialog{width:min(420px,calc(100vw - 32px));height:auto;max-height:calc(100dvh - 40px)}.bl-danger{background:var(--lumiverse-error,#b34356);border-color:var(--lumiverse-error,#b34356);color:white!important}
 @media(max-width:600px){.bl-host.bl-popup{width:calc(100vw - 16px);max-width:calc(100vw - 16px);height:calc(100dvh - 24px);max-height:calc(100dvh - 24px)}.bl-host.bl-action-dialog{height:auto}.bl-popup .bl-readerbody{padding:12px}.bl-thread-message{padding:10px}}
+.bl-message-selection{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 12px;border-top:1px solid var(--bl-line);background:var(--bl-soft);flex:0 0 auto}.bl-selection-count{display:flex;align-items:center;gap:7px;margin-right:auto;font-size:12px;white-space:nowrap}.bl-selection-count input,.bl-msg-checkbox{width:16px;height:16px;margin:0;accent-color:var(--bl-accent);flex:0 0 auto}.bl-thread-message[data-selected=true]{border-color:var(--bl-accent);box-shadow:inset 0 0 0 1px var(--bl-accent);background:var(--bl-soft)}.bl-delete-selected{color:var(--lumiverse-error,#b34356)!important}.bl-selection-question{flex:1 0 100%;font-size:12px}.bl-selection-error{flex:1 0 100%;margin:0;color:var(--lumiverse-error,#b34356);font-size:12px;overflow-wrap:anywhere}
 @media(prefers-reduced-motion:reduce){.bl-host *{scroll-behavior:auto!important}}
 `;
 
@@ -211,6 +254,7 @@ var icons = {
   right: "M9 6l6 6-6 6",
   left: "M15 6l-6 6 6 6",
   close: "M6 6l12 12|M6 18L18 6",
+  select: "M3 6l2 2 4-4|M11 6h10|M3 14l2 2 4-4|M11 14h10|M11 21h10",
   trash: "M3 6h18|M8 6V3h8v3|M5 6l1 15h12l1-15|M10 10v7|M14 10v7",
   detach: "M5 3v5a4 4 0 0 0 4 4h6|M12 8l4 4-4 4|M19 3v18",
   pencil: "M4 16l11-11 4 4-11 11-5 1z|M13 7l4 4",
@@ -311,6 +355,7 @@ function createBranchLibrary(parent, adapter) {
   let activeRoot = null, rootId = "", characterId = "", selectedId = "", messagePosition = -1, limit = 120, previewToken = 0, loadError = "";
   let latestRoots = [], lastActive = null, storyOverride = false, renaming = null;
   let popupRequested = false, readerMode = "thread", threadStart = 0, threadScroll = 0, threadToBottom = true, threadAnchor = null, actionDialog = null, actionBusy = false;
+  let messageSelectMode = false, messageDeleteBusy = false, messageDeleteConfirm = false, messageDeleteError = "", selectionChat = "", selectedMessages = new Set;
   const textCache = new Map;
   function notify() {
     if (disposed)
@@ -368,6 +413,7 @@ function createBranchLibrary(parent, adapter) {
     return indexTree(activeRoot).nodes.get(selectedId) || adapter.getRoots()[0] || null;
   }
   function select(node) {
+    resetMessageSelection();
     selectedId = node.chatId;
     messagePosition = -1;
     renaming = null;
@@ -395,6 +441,7 @@ function createBranchLibrary(parent, adapter) {
     for (const id of path)
       prefs.expanded[id] = true;
     limit = Math.max(120, visibleBranches(activeRoot, prefs, active).rows.findIndex((n) => n.chatId === selectedId) + 1);
+    resetMessageSelection();
     messagePosition = -1;
     popupRequested = true;
     readerMode = "thread";
@@ -578,6 +625,7 @@ function createBranchLibrary(parent, adapter) {
     notify();
   }
   function closeReader() {
+    resetMessageSelection();
     popupRequested = false;
     previewToken++;
     prefs.previewOpen = false;
@@ -596,6 +644,121 @@ function createBranchLibrary(parent, adapter) {
         closeReader();
     }
   });
+  function resetMessageSelection() {
+    messageSelectMode = false;
+    selectedMessages.clear();
+    selectionChat = "";
+    messageDeleteConfirm = false;
+    messageDeleteError = "";
+  }
+  function updateMessageSelection(node) {
+    if (selectionChat !== node.chatId) {
+      selectedMessages.clear();
+      selectionChat = node.chatId;
+    }
+    const valid = new Set(node.messages.map((m) => m.id));
+    for (const id of selectedMessages)
+      if (!valid.has(id))
+        selectedMessages.delete(id);
+    reader.querySelectorAll(".bl-thread-message").forEach((row) => {
+      const checked = selectedMessages.has(row.dataset.messageId || "");
+      row.dataset.selected = String(checked);
+      const input = row.querySelector(".bl-msg-checkbox");
+      if (input)
+        input.checked = checked;
+    });
+    reader.querySelector(".bl-message-selection")?.remove();
+    if (!messageSelectMode)
+      return;
+    const footer = element("div", "bl-message-selection"), info = element("label", "bl-selection-count"), all = element("input");
+    all.type = "checkbox";
+    all.checked = node.messages.length > 0 && selectedMessages.size === node.messages.length;
+    all.indeterminate = selectedMessages.size > 0 && !all.checked;
+    all.disabled = messageDeleteBusy || !node.messages.length;
+    all.setAttribute("aria-label", "Select all messages");
+    all.addEventListener("change", () => {
+      selectedMessages = all.checked ? new Set(node.messages.map((m) => m.id)) : new Set;
+      messageDeleteConfirm = false;
+      messageDeleteError = "";
+      updateMessageSelection(node);
+    });
+    const count = element("span", "", selectedMessages.size + " of " + node.messages.length + " selected");
+    count.setAttribute("role", "status");
+    count.setAttribute("aria-live", "polite");
+    info.append(all, count);
+    footer.append(info);
+    const actions = element("div", "bl-nav"), cancel = button("Cancel selection", () => {
+      resetMessageSelection();
+      renderReader();
+    });
+    cancel.disabled = messageDeleteBusy;
+    if (messageDeleteConfirm) {
+      const question = element("span", "bl-selection-question", `Delete ${selectedMessages.size} selected ${selectedMessages.size === 1 ? "message" : "messages"} from this chat?`);
+      const confirm = button(messageDeleteBusy ? "Deleting messages…" : "Delete messages", () => runMessageDelete(node));
+      confirm.disabled = messageDeleteBusy || !selectedMessages.size;
+      confirm.classList.add("bl-danger");
+      const back = button("Keep messages", () => {
+        messageDeleteConfirm = false;
+        updateMessageSelection(node);
+      });
+      back.disabled = messageDeleteBusy;
+      footer.append(question);
+      actions.append(back, confirm);
+    } else {
+      const remove = button("Delete selected", () => {
+        messageDeleteConfirm = true;
+        updateMessageSelection(node);
+      }, "trash");
+      remove.disabled = messageDeleteBusy || !selectedMessages.size;
+      remove.classList.add("bl-delete-selected");
+      actions.append(remove, cancel);
+    }
+    footer.append(actions);
+    if (messageDeleteError) {
+      const error = element("p", "bl-selection-error", messageDeleteError);
+      error.setAttribute("role", "alert");
+      footer.append(error);
+    }
+    reader.append(footer);
+  }
+  async function runMessageDelete(node) {
+    if (messageDeleteBusy || !selectedMessages.size)
+      return;
+    const ids = [...selectedMessages], chatId = node.chatId;
+    messageDeleteBusy = true;
+    messageDeleteError = "";
+    updateMessageSelection(node);
+    try {
+      const { removed } = await adapter.deleteMessages(node, ids);
+      if (disposed)
+        return;
+      for (const id of removed) {
+        selectedMessages.delete(id);
+        textCache.delete(chatId + ":" + id);
+      }
+      if (selectionChat === chatId) {
+        resetMessageSelection();
+        threadStart = Math.min(threadStart, Math.max(0, (selection()?.messages.length || 0) - 1));
+        render();
+      }
+    } catch (error) {
+      if (disposed)
+        return;
+      for (const id of Array.isArray(error?.removed) ? error.removed : []) {
+        selectedMessages.delete(id);
+        textCache.delete(chatId + ":" + id);
+      }
+      if (selectionChat === chatId) {
+        messageDeleteConfirm = false;
+        messageDeleteError = String(error?.message || "Could not delete messages");
+        render();
+      }
+    } finally {
+      messageDeleteBusy = false;
+      if (!disposed && popupRequested)
+        renderReader();
+    }
+  }
   function closeAction() {
     if (actionDialog?.open)
       actionDialog.close();
@@ -663,6 +826,7 @@ function createBranchLibrary(parent, adapter) {
     body.append(count);
     if (!node.messages.length) {
       body.append(element("p", "bl-muted", "This chat has no messages yet."));
+      updateMessageSelection(node);
       return;
     }
     const start = threadStart, end = node.messages.length;
@@ -679,6 +843,35 @@ function createBranchLibrary(parent, adapter) {
       const msg = node.messages[i], row = element("article", "bl-thread-message");
       row.dataset.messageId = msg.id;
       const header = element("div", "bl-messagehead");
+      if (messageSelectMode) {
+        const checkbox = element("input", "bl-msg-checkbox");
+        checkbox.type = "checkbox";
+        checkbox.checked = selectedMessages.has(msg.id);
+        checkbox.disabled = messageDeleteBusy;
+        checkbox.setAttribute("aria-label", "Select message " + (i + 1));
+        checkbox.addEventListener("change", () => {
+          if (checkbox.checked)
+            selectedMessages.add(msg.id);
+          else
+            selectedMessages.delete(msg.id);
+          messageDeleteConfirm = false;
+          messageDeleteError = "";
+          updateMessageSelection(node);
+        });
+        header.append(checkbox);
+        row.dataset.selected = String(checkbox.checked);
+        row.addEventListener("click", (event) => {
+          if (messageDeleteBusy || event.target.closest("input,button,a"))
+            return;
+          if (selectedMessages.has(msg.id))
+            selectedMessages.delete(msg.id);
+          else
+            selectedMessages.add(msg.id);
+          messageDeleteConfirm = false;
+          messageDeleteError = "";
+          updateMessageSelection(node);
+        });
+      }
       header.append(element("strong", "bl-role", msg.role === "assistant" ? "Character" : msg.role === "user" ? "You" : "System"), element("span", "bl-muted", "#" + (i + 1)));
       const actions = button("Actions for message " + (i + 1), () => {
         threadScroll = body.scrollTop;
@@ -686,7 +879,8 @@ function createBranchLibrary(parent, adapter) {
         readerMode = "message";
         renderReader();
       }, "right", true);
-      header.append(element("span", "bl-spacer"), actions);
+      if (!messageSelectMode)
+        header.append(element("span", "bl-spacer"), actions);
       const cached = textCache.get(node.chatId + ":" + msg.id), text = element("p", "bl-readertext", cached?.content ?? msg.preview ?? "");
       row.append(header, text);
       body.append(row);
@@ -724,6 +918,7 @@ function createBranchLibrary(parent, adapter) {
           loading.textContent = "Could not load full messages: " + String(e.message || e);
       });
     }
+    updateMessageSelection(node);
     queueMicrotask(() => {
       if (token === previewToken) {
         if (threadAnchor) {
@@ -756,7 +951,24 @@ function createBranchLibrary(parent, adapter) {
     reader.replaceChildren();
     const bar = element("div", "bl-readerbar"), name = element("span", "bl-readername", node.chatName);
     name.title = node.chatName;
-    bar.append(name, button("Close reader", () => closeReader(), "close", true));
+    bar.append(name);
+    if (readerMode === "thread") {
+      const selectButton = button(messageSelectMode ? "Exit message selection" : "Select messages", () => {
+        if (messageDeleteBusy)
+          return;
+        if (messageSelectMode)
+          resetMessageSelection();
+        else {
+          messageSelectMode = true;
+          selectionChat = node.chatId;
+        }
+        renderReader();
+      }, "select", true);
+      selectButton.disabled = messageDeleteBusy || !node.messages.length;
+      selectButton.setAttribute("aria-pressed", String(messageSelectMode));
+      bar.append(selectButton);
+    }
+    bar.append(button("Close reader", () => closeReader(), "close", true));
     reader.append(bar);
     const body = element("div", "bl-readerbody");
     reader.append(body);
@@ -1362,6 +1574,28 @@ function setup(ctx) {
           activeChatId = next;
           if (next)
             switchToChat(next);
+        }
+      }
+    },
+    deleteMessages: async (node, ids) => {
+      const character = currentCharacterId;
+      const known = new Set(node.messages.map((m) => m.id));
+      if (ids.some((id) => !known.has(id)))
+        throw new Error("The selection changed. Reopen the reader and try again.");
+      let removed = [];
+      try {
+        removed = await deleteSelectedMessages(hostApi, node.chatId, character, ids);
+        return { removed };
+      } catch (error) {
+        removed = Array.isArray(error?.removed) ? error.removed : [];
+        throw error;
+      } finally {
+        if (removed.length && currentCharacterId === character) {
+          ++treeReqSeq;
+          roots = removeMessagesFromForest(roots, node.chatId, removed);
+          fullTextCache.clear();
+          clearTimeout(autoRefreshTimer);
+          requestTree({ type: "get_tree_for_chat", chatId: node.chatId });
         }
       }
     },

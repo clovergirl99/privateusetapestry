@@ -2,6 +2,12 @@
 
 A compact library of your character’s chat branches, based on [BitHappy’s Tapestry](https://github.com/BitHappy/Tapestry). Runs inside Lumiverse on desktop and mobile.
 
+## v1.3.0
+
+The popup’s **Select messages** icon enters selection mode. Full message text stays visible, with a checkbox on each message and a persistent selected-count toolbar below the conversation. Select individual messages or select all, then **Delete selected** and confirm. Cancel selection leaves everything unchanged.
+
+Deletion uses Lumiverse’s native bulk-message endpoint and affects only the checked message IDs in this chat. Unselected messages, other chats and existing branches are retained. The chat is kept even when all of its messages are deleted. The popup updates in place, without navigating away. Failed requests keep the remaining selection for retry; selections above 500 messages are split into native-sized batches.
+
 ## v1.2.1
 
 The dropdown contains only parent and standalone chats, including parents with no branches. Individual branches stay as cards inside their parent, and the All chats dropdown option is removed. Saved branch selections from v1.2.0 resolve to their owning parent.
@@ -45,6 +51,7 @@ Select any card to open its scrollable conversation popup, without switching the
 - Load earlier messages to read longer conversations.
 - The arrow on a message opens its actions: copy, go to message, or branch from that message after confirmation.
 - Previous/next and a message-number field are available in the message actions view.
+- Select messages adds checkboxes without hiding any message text; its footer supports select all, confirmed deletion, and cancellation.
 - Rename, Make standalone, and Delete live on each card. Standalone and Delete require confirmation and display server errors without pretending the operation succeeded.
 - Expand the library into a larger window. Press Escape or its expand button again to return.
 - Popups do not reopen automatically after an extension reload.

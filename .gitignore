@@ -11,3 +11,5 @@ test-results.log
 tests/geometry.cjs
 
 reader-*.png
+
+message-selection-*.png

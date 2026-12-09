@@ -9,6 +9,7 @@ interface Adapter {
   copy:(button:HTMLElement,node:LibraryNode,msg:LibraryMessage,swipe:number|null)=>void
   branch:(node:LibraryNode,msg:LibraryMessage,swipe:number)=>Promise<void>
   rename:(node:LibraryNode,name:string)=>Promise<void>
+  deleteMessages:(node:LibraryNode,ids:string[])=>Promise<{removed:string[]}>
   remove:(node:LibraryNode)=>Promise<void>;standalone:(node:LibraryNode)=>Promise<void>
   messages:(chatId:string,offset:number,limit:number)=>Promise<Array<{id:string;content:string}>>
   reload:()=>void;fullscreen:()=>void;addStyle:(css:string)=>unknown
@@ -16,6 +17,7 @@ interface Adapter {
 const icons:Record<string,string>={
   branch:'M6 3v12a4 4 0 0 0 4 4h8|M6 9h8a4 4 0 0 0 4-4V3|M3 3h6|M15 3h6|M15 16l3 3-3 3',
   down:'M6 9l6 6 6-6',right:'M9 6l6 6-6 6',left:'M15 6l-6 6 6 6',close:'M6 6l12 12|M6 18L18 6',
+  select:'M3 6l2 2 4-4|M11 6h10|M3 14l2 2 4-4|M11 14h10|M11 21h10',
   trash:'M3 6h18|M8 6V3h8v3|M5 6l1 15h12l1-15|M10 10v7|M14 10v7',detach:'M5 3v5a4 4 0 0 0 4 4h6|M12 8l4 4-4 4|M19 3v18',
   pencil:'M4 16l11-11 4 4-11 11-5 1z|M13 7l4 4',compact:'M4 5h16|M4 12h16|M4 19h16',
   locate:'M12 3v3|M12 18v3|M3 12h3|M18 12h3|M7 7h10v10H7z',
@@ -49,6 +51,7 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
   let activeRoot:LibraryNode|null=null,rootId='',characterId='',selectedId='',messagePosition=-1,limit=120,previewToken=0,loadError=''
   let latestRoots:LibraryNode[]=[],lastActive:string|null=null,storyOverride=false,renaming:string|null=null
   let popupRequested=false,readerMode:'thread'|'message'='thread',threadStart=0,threadScroll=0,threadToBottom=true,threadAnchor:string|null=null,actionDialog:HTMLDialogElement|null=null,actionBusy=false
+  let messageSelectMode=false,messageDeleteBusy=false,messageDeleteConfirm=false,messageDeleteError='',selectionChat='',selectedMessages=new Set<string>()
   const textCache=new Map<string,{content:string;swipes?:string[]}>()
   function notify(){if(disposed)return;status.textContent=loadError||saveError||(saving?'Saving layout…':'');status.dataset.error=String(!!(loadError||saveError))}
   function save(){if(!ready||disposed)return
@@ -58,12 +61,12 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
   void store.load().then(value=>{if(disposed)return;prefs=value;ready=true;if(characterId&&prefs.stories[characterId]){rootId=prefs.stories[characterId];storyOverride=true}render()}).catch(e=>{if(disposed)return;loadError=String(e.message||e)+' — layout changes will not overwrite saved settings.';notify()})
   story.addEventListener('change',()=>{rootId=story.value;storyOverride=true;selectedId=rootId;messagePosition=-1;limit=120;renaming=null;prefs.previewOpen=false;if(characterId)prefs.stories[characterId]=rootId;save();render()})
   function selection(){if(!activeRoot)return null;return indexTree(activeRoot).nodes.get(selectedId)||adapter.getRoots()[0]||null}
-  function select(node:LibraryNode){selectedId=node.chatId;messagePosition=-1;renaming=null;popupRequested=true;readerMode='thread';threadStart=Math.max(0,node.messages.length-40);threadScroll=0;threadToBottom=true;prefs.previewOpen=true;save();render()}
+  function select(node:LibraryNode){resetMessageSelection();selectedId=node.chatId;messagePosition=-1;renaming=null;popupRequested=true;readerMode='thread';threadStart=Math.max(0,node.messages.length-40);threadScroll=0;threadToBottom=true;prefs.previewOpen=true;save();render()}
   function showCurrent(){const active=adapter.getActiveChat(),roots=adapter.getRoots();const tree=roots.find(r=>indexTree(r).nodes.has(active||''));if(!tree)return
     rootId=tree.chatId;activeRoot=tree;if(characterId)prefs.stories[characterId]=rootId;selectedId=active||tree.chatId;storyOverride=true;
     const path=ancestorPath(indexTree(activeRoot),selectedId);for(const id of path)prefs.expanded[id]=true
     limit=Math.max(120,visibleBranches(activeRoot,prefs,active).rows.findIndex(n=>n.chatId===selectedId)+1)
-    messagePosition=-1;popupRequested=true;readerMode='thread';threadStart=Math.max(0,(selection()?.messages.length||0)-40);threadToBottom=true;prefs.previewOpen=true;save();render()
+    resetMessageSelection();messagePosition=-1;popupRequested=true;readerMode='thread';threadStart=Math.max(0,(selection()?.messages.length||0)-40);threadToBottom=true;prefs.previewOpen=true;save();render()
     grid.querySelector<HTMLElement>('[data-chat-id="'+CSS.escape(selectedId)+'"]')?.scrollIntoView({block:'nearest'})
   }
   function renameForm(node:LibraryNode,card:HTMLElement){
@@ -116,9 +119,46 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
     if(rows.length>limit){const more=button(`Show ${Math.min(120,rows.length-limit)} more · ${rows.length-limit} remaining`,()=>{limit+=120;render()});more.classList.add('bl-more');browser.append(more)}
     browser.scrollTop=scroll;renderReader();notify()
   }
-  function closeReader(){popupRequested=false;previewToken++;prefs.previewOpen=false;if(reader.open)reader.close();reader.hidden=true}
+  function closeReader(){resetMessageSelection();popupRequested=false;previewToken++;prefs.previewOpen=false;if(reader.open)reader.close();reader.hidden=true}
   reader.addEventListener('cancel',event=>{event.preventDefault();closeReader()})
   reader.addEventListener('click',event=>{if(event.target===reader){const r=reader.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)closeReader()}})
+  function resetMessageSelection(){messageSelectMode=false;selectedMessages.clear();selectionChat='';messageDeleteConfirm=false;messageDeleteError=''}
+  function updateMessageSelection(node:LibraryNode){
+    if(selectionChat!==node.chatId){selectedMessages.clear();selectionChat=node.chatId}
+    const valid=new Set(node.messages.map(m=>m.id));for(const id of selectedMessages)if(!valid.has(id))selectedMessages.delete(id)
+    reader.querySelectorAll<HTMLElement>('.bl-thread-message').forEach(row=>{const checked=selectedMessages.has(row.dataset.messageId||'');row.dataset.selected=String(checked);const input=row.querySelector<HTMLInputElement>('.bl-msg-checkbox');if(input)input.checked=checked})
+    reader.querySelector('.bl-message-selection')?.remove()
+    if(!messageSelectMode)return
+    const footer=element('div','bl-message-selection'),info=element('label','bl-selection-count'),all=element('input')
+    all.type='checkbox';all.checked=node.messages.length>0&&selectedMessages.size===node.messages.length;all.indeterminate=selectedMessages.size>0&&!all.checked;all.disabled=messageDeleteBusy||!node.messages.length;all.setAttribute('aria-label','Select all messages')
+    all.addEventListener('change',()=>{selectedMessages=all.checked?new Set(node.messages.map(m=>m.id)):new Set();messageDeleteConfirm=false;messageDeleteError='';updateMessageSelection(node)})
+    const count=element('span','',selectedMessages.size+' of '+node.messages.length+' selected');count.setAttribute('role','status');count.setAttribute('aria-live','polite');info.append(all,count);footer.append(info)
+    const actions=element('div','bl-nav'),cancel=button('Cancel selection',()=>{resetMessageSelection();renderReader()});cancel.disabled=messageDeleteBusy
+    if(messageDeleteConfirm){
+      const question=element('span','bl-selection-question',`Delete ${selectedMessages.size} selected ${selectedMessages.size===1?'message':'messages'} from this chat?`)
+      const confirm=button(messageDeleteBusy?'Deleting messages…':'Delete messages',()=>runMessageDelete(node));confirm.disabled=messageDeleteBusy||!selectedMessages.size;confirm.classList.add('bl-danger')
+      const back=button('Keep messages',()=>{messageDeleteConfirm=false;updateMessageSelection(node)});back.disabled=messageDeleteBusy;footer.append(question);actions.append(back,confirm)
+    }else{
+      const remove=button('Delete selected',()=>{messageDeleteConfirm=true;updateMessageSelection(node)},'trash');remove.disabled=messageDeleteBusy||!selectedMessages.size;remove.classList.add('bl-delete-selected');actions.append(remove,cancel)
+    }
+    footer.append(actions)
+    if(messageDeleteError){const error=element('p','bl-selection-error',messageDeleteError);error.setAttribute('role','alert');footer.append(error)}
+    reader.append(footer)
+  }
+  async function runMessageDelete(node:LibraryNode){
+    if(messageDeleteBusy||!selectedMessages.size)return
+    const ids=[...selectedMessages],chatId=node.chatId;messageDeleteBusy=true;messageDeleteError='';updateMessageSelection(node)
+    try{
+      const {removed}=await adapter.deleteMessages(node,ids)
+      if(disposed)return
+      for(const id of removed){selectedMessages.delete(id);textCache.delete(chatId+':'+id)}
+      if(selectionChat===chatId){resetMessageSelection();threadStart=Math.min(threadStart,Math.max(0,(selection()?.messages.length||0)-1));render()}
+    }catch(error:any){
+      if(disposed)return
+      for(const id of Array.isArray(error?.removed)?error.removed:[]){selectedMessages.delete(id);textCache.delete(chatId+':'+id)}
+      if(selectionChat===chatId){messageDeleteConfirm=false;messageDeleteError=String(error?.message||'Could not delete messages');render()}
+    }finally{messageDeleteBusy=false;if(!disposed&&popupRequested)renderReader()}
+  }
   function closeAction(){if(actionDialog?.open)actionDialog.close();actionDialog?.remove();actionDialog=null}
   function confirmAction(node:LibraryNode,kind:'delete'|'standalone'){
     closeAction();actionDialog=element('dialog','bl-host bl-popup bl-action-dialog');const dialog=actionDialog
@@ -135,14 +175,17 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
   function renderThread(node:LibraryNode,body:HTMLElement,token:number){
     const count=element('div','bl-nav');count.append(element('span','bl-muted',node.messages.length+' messages'),button('Latest message',()=>{body.scrollTop=body.scrollHeight}))
     body.append(count)
-    if(!node.messages.length){body.append(element('p','bl-muted','This chat has no messages yet.'));return}
+    if(!node.messages.length){body.append(element('p','bl-muted','This chat has no messages yet.'));updateMessageSelection(node);return}
     const start=threadStart,end=node.messages.length
     if(start>0)body.append(button('Load earlier messages',()=>{threadScroll=body.scrollTop;threadAnchor=node.messages[start]?.id||null;threadStart=Math.max(0,start-40);threadToBottom=false;renderReader()}))
     const messageElements=new Map<string,HTMLElement>()
     for(let i=start;i<end;i++){
       const msg=node.messages[i],row=element('article','bl-thread-message');row.dataset.messageId=msg.id
-      const header=element('div','bl-messagehead');header.append(element('strong','bl-role',msg.role==='assistant'?'Character':msg.role==='user'?'You':'System'),element('span','bl-muted','#'+(i+1)))
-      const actions=button('Actions for message '+(i+1),()=>{threadScroll=body.scrollTop;messagePosition=i;readerMode='message';renderReader()},'right',true);header.append(element('span','bl-spacer'),actions)
+      const header=element('div','bl-messagehead')
+      if(messageSelectMode){const checkbox=element('input','bl-msg-checkbox');checkbox.type='checkbox';checkbox.checked=selectedMessages.has(msg.id);checkbox.disabled=messageDeleteBusy;checkbox.setAttribute('aria-label','Select message '+(i+1));checkbox.addEventListener('change',()=>{if(checkbox.checked)selectedMessages.add(msg.id);else selectedMessages.delete(msg.id);messageDeleteConfirm=false;messageDeleteError='';updateMessageSelection(node)});header.append(checkbox);row.dataset.selected=String(checkbox.checked)
+        row.addEventListener('click',event=>{if(messageDeleteBusy||(event.target as Element).closest('input,button,a'))return;if(selectedMessages.has(msg.id))selectedMessages.delete(msg.id);else selectedMessages.add(msg.id);messageDeleteConfirm=false;messageDeleteError='';updateMessageSelection(node)})}
+      header.append(element('strong','bl-role',msg.role==='assistant'?'Character':msg.role==='user'?'You':'System'),element('span','bl-muted','#'+(i+1)))
+      const actions=button('Actions for message '+(i+1),()=>{threadScroll=body.scrollTop;messagePosition=i;readerMode='message';renderReader()},'right',true);if(!messageSelectMode)header.append(element('span','bl-spacer'),actions)
       const cached=textCache.get(node.chatId+':'+msg.id),text=element('p','bl-readertext',cached?.content??msg.preview??'');row.append(header,text);body.append(row);messageElements.set(msg.id,text)
     }
     body.addEventListener('scroll',()=>{threadScroll=body.scrollTop;threadToBottom=body.scrollHeight-body.clientHeight-body.scrollTop<24})
@@ -150,13 +193,16 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
     if(needs){const loading=element('span','bl-muted','Loading full messages…');count.append(loading)
       void adapter.messages(node.chatId,start,40).then(messages=>{if(disposed)return;for(const message of messages)textCache.set(node.chatId+':'+message.id,{content:message.content});if(token!==previewToken)return;const anchor=[...body.querySelectorAll<HTMLElement>('.bl-thread-message')].find(e=>e.getBoundingClientRect().bottom>body.getBoundingClientRect().top),oldTop=anchor?.getBoundingClientRect().top;loading.remove();for(const message of messages){const el=messageElements.get(message.id);if(el)el.textContent=message.content}if(threadToBottom)body.scrollTop=body.scrollHeight;else if(anchor&&oldTop!=null)body.scrollTop+=anchor.getBoundingClientRect().top-oldTop}).catch(e=>{if(token===previewToken)loading.textContent='Could not load full messages: '+String(e.message||e)})
     }
+    updateMessageSelection(node)
     queueMicrotask(()=>{if(token===previewToken){if(threadAnchor){const row=[...body.querySelectorAll<HTMLElement>('.bl-thread-message')].find(e=>e.dataset.messageId===threadAnchor);if(row)body.scrollTop+=row.getBoundingClientRect().top-body.getBoundingClientRect().top;threadAnchor=null}else body.scrollTop=threadToBottom?body.scrollHeight:threadScroll}})
   }
   function renderReader(){const node=selection();const previous=reader.querySelector<HTMLElement>('.bl-readerbody');if(reader.open&&readerMode==='thread'&&previous?.dataset.mode==='thread'&&previous.dataset.chatId===node?.chatId){threadScroll=previous.scrollTop;threadToBottom=previous.scrollHeight-previous.clientHeight-previous.scrollTop<24}previewToken++;const token=previewToken
     reader.hidden=!popupRequested||!node;if(reader.hidden||!node){if(reader.open)reader.close();return}
     if(!reader.open)reader.showModal()
     reader.replaceChildren();const bar=element('div','bl-readerbar'),name=element('span','bl-readername',node.chatName);name.title=node.chatName
-    bar.append(name,button('Close reader',()=>closeReader(),'close',true));reader.append(bar)
+    bar.append(name)
+    if(readerMode==='thread'){const selectButton=button(messageSelectMode?'Exit message selection':'Select messages',()=>{if(messageDeleteBusy)return;if(messageSelectMode)resetMessageSelection();else{messageSelectMode=true;selectionChat=node.chatId}renderReader()},'select',true);selectButton.disabled=messageDeleteBusy||!node.messages.length;selectButton.setAttribute('aria-pressed',String(messageSelectMode));bar.append(selectButton)}
+    bar.append(button('Close reader',()=>closeReader(),'close',true));reader.append(bar)
     const body=element('div','bl-readerbody');reader.append(body)
     if(readerMode==='thread'){body.dataset.mode='thread';body.dataset.chatId=node.chatId;renderThread(node,body,token);return}
     body.append(button('Back to conversation',()=>{readerMode='thread';threadToBottom=false;renderReader()},'left'))
