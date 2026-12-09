@@ -1,4 +1,4 @@
-import {cleanPrefs,layoutStore,visibleBranches,latestMessage,ancestorPath,indexTree,type LibraryNode,type LibraryMessage,type LibraryPrefs} from './library-model'
+import {cleanPrefs,layoutStore,visibleBranches,toggleBranch,latestMessage,ancestorPath,indexTree,type LibraryNode,type LibraryMessage,type LibraryPrefs} from './library-model'
 import {LIBRARY_CSS} from './library-styles'
 
 interface Adapter {
@@ -10,7 +10,7 @@ interface Adapter {
   branch:(node:LibraryNode,msg:LibraryMessage,swipe:number)=>Promise<void>
   rename:(node:LibraryNode,name:string)=>Promise<void>
   greetings:(anchor:HTMLElement,node:LibraryNode,msg:LibraryMessage)=>void
-  reload:()=>void;map:()=>void;fullscreen:()=>void;addStyle:(css:string)=>unknown
+  reload:()=>void;fullscreen:()=>void;addStyle:(css:string)=>unknown
 }
 const icons:Record<string,string>={
   branch:'M6 3v12a4 4 0 0 0 4 4h8|M6 9h8a4 4 0 0 0 4-4V3|M3 3h6|M15 3h6|M15 16l3 3-3 3',
@@ -39,8 +39,7 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
   const collapse=button('Collapse all branches',()=>{if(activeRoot){for(const id of indexTree(activeRoot).nodes.keys())prefs.expanded[id]=false;prefs.expanded[activeRoot.chatId]=true;}prefs.focus=false;prefs.allBranches=false;limit=120;save();render()},'collapse',true)
   const all=button('All',()=>{prefs.allBranches=true;prefs.focus=false;limit=120;save();render()})
   all.setAttribute('aria-label','Show all branches');all.title='Show every branch, including nested branches'
-  const map=button('Message map',()=>adapter.map(),'map',true)
-  toolbar.append(count,all,current,focus,compact,collapse,map)
+  toolbar.append(count,all,current,focus,compact,collapse)
   const main=element('div','bl-main'),browser=element('div','bl-browser'),grid=element('div','bl-grid'),reader=element('aside','bl-reader')
   reader.setAttribute('aria-label','Message preview');reader.hidden=true
   browser.append(grid);main.append(browser,reader);host.append(head,toolbar,status,main)
@@ -100,7 +99,7 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
       excerpt.append(document.createTextNode(last.text));pick.append(excerpt)
       card.append(pick)
       const foot=element('div','bl-cardfoot'),children=node.children.length,descendantCount=index.descendants.get(node.chatId)||0
-      if(children){const open=prefs.allBranches||(prefs.expanded[node.chatId]??node.chatId===rootId);const toggle=button(`${descendantCount} ${descendantCount===1?'branch':'branches'}`,()=>{if(prefs.allBranches){for(const id of index.nodes.keys())prefs.expanded[id]=true;prefs.allBranches=false}prefs.expanded[node.chatId]=!open;limit=120;save();render()},open?'down':'right');toggle.className='bl-disclose';toggle.setAttribute('aria-label',(open?'Collapse':'Expand')+' branches of '+node.chatName);toggle.setAttribute('aria-expanded',String(open));foot.append(toggle)}
+      if(children){const open=prefs.allBranches||(prefs.expanded[node.chatId]??node.chatId===rootId);const toggle=button(`${descendantCount} ${descendantCount===1?'branch':'branches'}`,()=>{prefs=toggleBranch(prefs,activeRoot!,node.chatId);limit=120;save();render()},open?'down':'right');toggle.className='bl-disclose';toggle.setAttribute('aria-label',(open?'Collapse':'Expand')+' branches of '+node.chatName);toggle.setAttribute('aria-expanded',String(open));foot.append(toggle)}
       else foot.append(element('span','bl-muted','No further branches'))
       const edit=button('Rename '+node.chatName,()=>{renaming=node.chatId;render()},'pencil',true);edit.className='bl-edit';foot.append(edit);card.append(foot)
       if(renaming===node.chatId)renameForm(node,card)

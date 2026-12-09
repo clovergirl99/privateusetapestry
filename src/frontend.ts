@@ -417,7 +417,7 @@ export function setup(ctx: SpindleFrontendContext) {
   const zoomLabel = root.querySelector('.ctv-zoom-label')
   const reloadBtn = root.querySelector('.ctv-reload-btn')
 
-  // The library is the default surface; the upstream map remains an optional view.
+  // Branch cards are the only exposed view. Legacy graph helpers remain internal.
   let libraryMode = true
   let libraryOverlay: HTMLElement | null = null
   const librarySurface = root.querySelector('.ctv-root') as HTMLElement
@@ -476,15 +476,6 @@ export function setup(ctx: SpindleFrontendContext) {
     },
     greetings: (anchor, node, msg) => showGreetingTooltip(anchor, node, msg),
     reload: () => reloadBtn.click(),
-    map: () => {
-      if(libraryOverlay)closeLibraryFullscreen()
-      const storyId=library.currentRoot()
-      const index=roots.findIndex(r=>r.chatId===storyId)
-      if(index>=0)activeTreeIndex=index
-      libraryMode=false
-      librarySurface.classList.add('bl-map-mode')
-      renderAll()
-    },
     fullscreen: () => toggleLibraryFullscreen(),
     addStyle: css => ctx.dom.addStyle(css),
   })

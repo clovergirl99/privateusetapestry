@@ -66,3 +66,14 @@ export function latestMessage(node:LibraryNode){
  if(!message)return{role:'',text:'No messages yet.'}
  return{role:message.role==='user'?'You':message.role==='assistant'?'Character':'System',text:(message.swipes?.[message.swipeId??0]??message.preview??'').replace(/\s+/g,' ').trim()||'(empty message)'}
 }
+
+/** A count includes all descendants, so expanding it reveals the whole subtree. */
+export function toggleBranch(prefs:LibraryPrefs,root:LibraryNode,chatId:string):LibraryPrefs {
+ const index=indexTree(root),node=index.nodes.get(chatId)
+ if(!node)return prefs
+ const open=prefs.allBranches||(prefs.expanded[chatId]??chatId===root.chatId),expanded={...prefs.expanded}
+ if(prefs.allBranches)for(const id of index.nodes.keys())expanded[id]=true
+ if(open)expanded[chatId]=false
+ else for(const id of indexTree(node).nodes.keys())expanded[id]=true
+ return{...prefs,allBranches:false,focus:false,expanded}
+}

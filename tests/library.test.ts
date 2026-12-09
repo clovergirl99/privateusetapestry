@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test'
-import {cleanPrefs,indexTree,ancestorPath,visibleBranches,layoutStore,latestMessage,type LibraryNode} from '../src/library-model'
+import {cleanPrefs,indexTree,ancestorPath,visibleBranches,toggleBranch,layoutStore,latestMessage,type LibraryNode} from '../src/library-model'
 const node=(id:string,children:LibraryNode[]=[]):LibraryNode=>({chatId:id,chatName:id,parentId:null,forkAtIndex:null,branchPath:null,messages:[],children})
 test('default includes every nested branch',()=>{
  const tree=node('root',[node('a',[node('aa')]),node('b')]);expect(visibleBranches(tree,cleanPrefs(null),null).rows.map(n=>n.chatId)).toEqual(['root','a','aa','b'])
@@ -52,3 +52,16 @@ test('server object-key ordering does not create a false save failure',async()=>
 test('All branches overrides previously saved collapsed/focus state',()=>{const tree=node('root',[node('a',[node('aa')])]);expect(visibleBranches(tree,cleanPrefs({focus:true,expanded:{root:false,a:false}}),'a').rows.map(n=>n.chatId)).toEqual(['root','a','aa'])})
 test('latest message uses the last message and its currently selected swipe',()=>{const n=node('a');n.messages=[{id:'m',index:0,role:'user',preview:'first',timestamp:0,swipeCount:1,swipeId:0},{id:'m2',index:1,role:'assistant',preview:'old preview',timestamp:0,swipeCount:2,swipeId:1,swipes:['old',' latest \n selected ']}];expect(latestMessage(n)).toEqual({role:'Character',text:'latest selected'})})
 test('empty branches have an explicit message placeholder',()=>{expect(latestMessage(node('empty'))).toEqual({role:'',text:'No messages yet.'})})
+
+test('expanding a 68-descendant chain reveals all 68 counted cards',()=>{
+ const counted=node('counted');let parent=counted;const expanded:Record<string,boolean>={root:true,counted:false}
+ for(let i=0;i<68;i++){const child=node('deep-'+i);parent.children=[child];parent=child;expanded[child.chatId]=false}
+ const root=node('root',[counted,node('sibling')]),before=cleanPrefs({allBranches:false,expanded})
+ expect(visibleBranches(root,before,null).rows.length).toBe(3)
+ const after=toggleBranch(before,root,'counted')
+ expect(indexTree(root).descendants.get('counted')).toBe(68)
+ expect(visibleBranches(root,after,null).rows.length).toBe(71)
+ expect(visibleBranches(root,toggleBranch(after,root,'counted'),null).rows.length).toBe(3)
+ expect(visibleBranches(root,cleanPrefs(JSON.parse(JSON.stringify(after))),null).rows.length).toBe(71)
+})
+test('collapsing one card from All leaves unrelated branches visible',()=>{const root=node('root',[node('a',[node('aa')]),node('b',[node('bb')])]);expect(visibleBranches(root,toggleBranch(cleanPrefs(null),root,'a'),null).rows.map(n=>n.chatId)).toEqual(['root','a','b','bb'])})

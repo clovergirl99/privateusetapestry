@@ -2,6 +2,10 @@
 
 A compact library of your character’s chat branches, based on [BitHappy’s Tapestry](https://github.com/BitHappy/Tapestry). Runs inside Lumiverse on desktop and mobile.
 
+## v1.1.1
+
+A branch count includes all nested descendants. Expanding it now reveals that entire subtree as cards, even when deeper levels were previously collapsed. The graph/map button is removed; navigation and expansion stay in the card interface. Latest-message excerpts remain visible on every card.
+
 ## v1.1.0
 
 All branches, including deeply nested branches, are included by default. **All** restores the full list after collapsing or focusing. Lists render 120 cards per batch, with a clear Show more button for larger stories. Each card now shows its latest message, with the speaker, even in compact mode (two lines compact; four lines expanded).
@@ -31,7 +35,7 @@ Select a branch to open its message reader. The reader sits beside the cards in 
 - Greetings list, including the original extension’s greeting actions.
 - Expand the library into a larger window. Press Escape or its expand button again to return.
 
-The map icon opens Tapestry’s original interactive message map, including its compact pills, zoom/pan, live position tracking, swipe/greeting previews and fullscreen map. The Branch library button returns to the cards.
+The interface stays in card view. Branch counts expand cards; there is no map/graph button.
 
 ## Installation
 
@@ -48,12 +52,12 @@ The library uses Lumiverse’s theme variables and Angel.OS’s existing palette
 - `bun run build` builds frontend and backend; no package installation is needed to compile the type-only dependency.
 - `bun test tests/library.test.ts`: tree traversal, independent expansion, current-path filtering, 2,001-node and 10,001-level stress cases, malformed data, persistence and read-back verification.
 - `NODE_PATH=<directory containing playwright-core> node tests/browser.cjs`: disposable local Lumiverse fixture at mobile/desktop widths, optionally with `THEME_CSS=<theme file>`.
-- Browser checks cover batch loading, saved layout after teardown, full-message reads, swipes, copy, confirmed branch creation, rename, optional map, fullscreen, character changes, overflow, and listener cleanup.
+- Browser checks cover batch loading, saved layout after teardown, full-message reads, swipes, copy, confirmed branch creation, rename, full-subtree card expansion, fullscreen, character changes, overflow, and listener cleanup.
 
 The checks use local fixtures; they do not access or modify a live account’s chats. No live Android-device test is claimed.
 
 ## Attribution
 
-Based on Tapestry commit `6a8cc7d5dc7c3bc648d78ca149f35807ea98a720`, by BitHappy, under the MIT license. Original backend reconstruction and map behavior are preserved. See [LICENSE](LICENSE) and [UPSTREAM_README.md](UPSTREAM_README.md).
+Based on Tapestry commit `6a8cc7d5dc7c3bc648d78ca149f35807ea98a720`, by BitHappy, under the MIT license. Original backend reconstruction is preserved; the legacy map code is retained internally without an exposed map button. See [LICENSE](LICENSE) and [UPSTREAM_README.md](UPSTREAM_README.md).
 
 Independent adaptation for clovergirl99; not affiliated with BitHappy or Lumiverse.

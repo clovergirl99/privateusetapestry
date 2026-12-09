@@ -102,6 +102,21 @@ function latestMessage(node) {
     return { role: "", text: "No messages yet." };
   return { role: message.role === "user" ? "You" : message.role === "assistant" ? "Character" : "System", text: (message.swipes?.[message.swipeId ?? 0] ?? message.preview ?? "").replace(/\s+/g, " ").trim() || "(empty message)" };
 }
+function toggleBranch(prefs, root, chatId) {
+  const index = indexTree(root), node = index.nodes.get(chatId);
+  if (!node)
+    return prefs;
+  const open = prefs.allBranches || (prefs.expanded[chatId] ?? chatId === root.chatId), expanded = { ...prefs.expanded };
+  if (prefs.allBranches)
+    for (const id of index.nodes.keys())
+      expanded[id] = true;
+  if (open)
+    expanded[chatId] = false;
+  else
+    for (const id of indexTree(node).nodes.keys())
+      expanded[id] = true;
+  return { ...prefs, allBranches: false, focus: false, expanded };
+}
 
 // src/library-styles.ts
 var LIBRARY_CSS = `
@@ -210,8 +225,7 @@ function createBranchLibrary(parent, adapter) {
   });
   all.setAttribute("aria-label", "Show all branches");
   all.title = "Show every branch, including nested branches";
-  const map = button("Message map", () => adapter.map(), "map", true);
-  toolbar.append(count, all, current, focus, compact, collapse, map);
+  toolbar.append(count, all, current, focus, compact, collapse);
   const main = element("div", "bl-main"), browser = element("div", "bl-browser"), grid = element("div", "bl-grid"), reader = element("aside", "bl-reader");
   reader.setAttribute("aria-label", "Message preview");
   reader.hidden = true;
@@ -433,12 +447,7 @@ function createBranchLibrary(parent, adapter) {
       if (children) {
         const open = prefs.allBranches || (prefs.expanded[node.chatId] ?? node.chatId === rootId);
         const toggle = button(`${descendantCount} ${descendantCount === 1 ? "branch" : "branches"}`, () => {
-          if (prefs.allBranches) {
-            for (const id of index.nodes.keys())
-              prefs.expanded[id] = true;
-            prefs.allBranches = false;
-          }
-          prefs.expanded[node.chatId] = !open;
+          prefs = toggleBranch(prefs, activeRoot, node.chatId);
           limit = 120;
           save();
           render();
@@ -1078,17 +1087,6 @@ function setup(ctx) {
     },
     greetings: (anchor, node, msg) => showGreetingTooltip(anchor, node, msg),
     reload: () => reloadBtn.click(),
-    map: () => {
-      if (libraryOverlay)
-        closeLibraryFullscreen();
-      const storyId = library.currentRoot();
-      const index = roots.findIndex((r) => r.chatId === storyId);
-      if (index >= 0)
-        activeTreeIndex = index;
-      libraryMode = false;
-      librarySurface.classList.add("bl-map-mode");
-      renderAll();
-    },
     fullscreen: () => toggleLibraryFullscreen(),
     addStyle: (css) => ctx.dom.addStyle(css)
   });

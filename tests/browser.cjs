@@ -52,7 +52,7 @@ const server=http.createServer(async(req,res)=>{let data='';for await(const chun
  await page.getByRole('button',{name:'Expand library',exact:true}).click();assert.equal(await page.getByRole('dialog',{name:'Branch library fullscreen'}).isVisible(),true);await page.keyboard.press('Escape');assert.equal(await page.getByRole('dialog',{name:'Branch library fullscreen'}).count(),0);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'no horizontal overflow');
  await page.screenshot({path:path.join(__dirname,'../library-'+width+(process.env.THEME_CSS?'-angel':'')+'.png'),fullPage:true});
- await page.getByRole('button',{name:'Message map',exact:true}).click();await page.locator('.ctv-svg').waitFor();await page.getByRole('button',{name:'← Branch library',exact:true}).click();assert.equal(await page.locator('.bl-host').isVisible(),true);
+ assert.equal(await page.getByRole('button',{name:'Message map',exact:true}).count(),0,'graph button is removed');assert.equal(await page.locator('.ctv-svg:visible').count(),0,'normal branch controls never show the graph');
  await page.waitForFunction(()=>!document.querySelector('.bl-status').textContent);
  const saved=structuredClone(layout);await page.evaluate(()=>window.remount());await page.locator('.bl-branch').first().waitFor();assert.deepEqual(layout,saved,'reload never overwrites layout with defaults');
  assert.equal((await page.getByRole('button',{name:'Focus current path'}).getAttribute('aria-pressed')),'true');
@@ -61,8 +61,22 @@ const server=http.createServer(async(req,res)=>{let data='';for await(const chun
  await page.waitForFunction(()=>!document.querySelector('.bl-status').textContent);
  await page.evaluate(()=>window.remount());await page.locator('.bl-name',{hasText:'A different beginning'}).waitFor();
  assert.equal(await page.getByRole('combobox',{name:'Story',exact:true}).inputValue(),'separate','story choice survives reload');
+ // Reproduce a chain: a 68-branch count previously revealed just one child.
+ layout={...layout,allBranches:false,focus:false,expanded:{'chain-root':true,counted:false}};
+ await page.evaluate(()=>{const make=(id,name)=>({chatId:id,chatName:name,parentId:null,forkAtIndex:0,branchPath:null,messages:[{id:id+'-m',index:0,role:'user',preview:'Latest from '+name,timestamp:0,swipeCount:1,swipeId:0}],children:[]});const root=make('chain-root','Nested story'),counted=make('counted','Counted branch');root.children=[counted,make('sibling','Unrelated branch')];let parent=counted;for(let i=0;i<68;i++){const child=make('deep-'+i,'Nested '+i);parent.children=[child];parent=child;}window.tree=[root];window.active='chain-root';window.character='chain-character';window.remount()});
+ await page.locator('[data-chat-id="counted"]').waitFor();
+ assert.equal(await page.locator('.bl-branch').count(),3);
+ assert.match(await page.locator('[data-chat-id="counted"] .bl-disclose').textContent(),/68 branches/);
+ await page.getByRole('button',{name:'Expand branches of Counted branch',exact:true}).click();
+ await page.locator('[data-chat-id="deep-67"]').waitFor();
+ assert.equal(await page.locator('.bl-branch').count(),71,'68 descendants become 68 real cards');
+ assert.equal(await page.locator('[data-chat-id="deep-67"] .bl-excerpt').textContent(),'You: Latest from Nested 67');
+ await page.waitForFunction(()=>!document.querySelector('.bl-status').textContent);
+ await page.evaluate(()=>window.remount());await page.locator('[data-chat-id="deep-67"]').waitFor();
+ assert.equal(await page.locator('.bl-branch').count(),71,'full subtree expansion survives reload');
+ assert.equal(await page.locator('.ctv-svg:visible').count(),0);
  // Character switches cannot keep showing the previous character's roots.
  await page.evaluate(()=>{window.character='character-two';window.active='other-root';window.tree=[{chatId:'other-root',chatName:'Other character story',parentId:null,forkAtIndex:null,branchPath:null,messages:[],children:[]}];window.emit('CHAT_SWITCHED',{chatId:'other-root'})});await page.locator('.bl-name',{hasText:'Other character story'}).waitFor();assert.equal(await page.locator('[data-chat-id="original"]').count(),0);
  await page.evaluate(()=>window.dispose());assert.equal(await page.locator('.bl-host').count(),0);assert.equal(await page.locator('.ctv-tooltip').count(),0);assert.equal(await page.evaluate(()=>[...window.events.values()].reduce((n,s)=>n+s.size,0)),0,'all subscriptions removed on teardown');
- assert.deepEqual(errors,[]);console.log(JSON.stringify({width,latestMessageOnEveryCard:true,allBranches:true,compact:true,pagination:true,expansionPersists:true,focus:true,fullMessage:true,swipes:true,copy:true,branchCreation:true,rename:true,map:true,fullscreen:true,characterSwitch:true,teardown:true}));await page.close();
+ assert.deepEqual(errors,[]);console.log(JSON.stringify({width,latestMessageOnEveryCard:true,allBranches:true,compact:true,pagination:true,expansionPersists:true,focus:true,fullMessage:true,swipes:true,copy:true,branchCreation:true,rename:true,cardsOnly:true,countMatchesExpandedCards:true,fullscreen:true,characterSwitch:true,teardown:true}));await page.close();
  }}finally{await browser.close();server.close()}})().catch(error=>{console.error(error);process.exitCode=1;server.close()});
