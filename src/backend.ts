@@ -673,6 +673,9 @@ async function handleGetTreeData(characterId: string, userId: string, preferChat
       const chat = chatById.get(chatId);
       const parentId = chat?.metadata?.branched_from;
       if (!parentId || !chatById.has(parentId)) return null;
+      // Moving a chat is organization, not a claim that its history forks at
+      // some message in the destination. Keep the full conversation intact.
+      if (chat.metadata?.tapestry_parent_chat_id === parentId) return null;
       const parentMsgsArr = messagesMap.get(parentId) ?? [];
       const branchAtMsgId = chat.metadata?.branch_at_message;
       if (branchAtMsgId) {

@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test'
-import {changeForest,mutateChat,mostRecentChat,deleteChatTree} from '../src/chat-actions'
+import {changeForest,mutateChat,mostRecentChat,deleteChatTree,moveChat,moveChatInForest} from '../src/chat-actions'
 import type {LibraryNode} from '../src/library-model'
 const node=(id:string,children:LibraryNode[]=[]):LibraryNode=>({chatId:id,chatName:id,parentId:null,forkAtIndex:3,branchPath:'2',messages:[],children})
 test('deleting a parent preserves its descendants as separate roots',()=>{
@@ -26,7 +26,7 @@ test('an unconfirmed deletion stays an error',async()=>{
 })
 test('standalone changes only branch-link metadata and marks imported chats',async()=>{
  let patch:any;await mutateChat(async(method,path,body)=>{if(method==='GET')return{id:'chat',character_id:'character'};patch={method,path,body};return{id:'chat',metadata:body}},'chat','character','standalone')
- expect(patch).toEqual({method:'PATCH',path:'/chats/chat/metadata',body:{branched_from:null,branch_at_message:null,tapestry_standalone:true}})
+ expect(patch).toEqual({method:'PATCH',path:'/chats/chat/metadata',body:{branched_from:null,branch_at_message:null,tapestry_standalone:true,tapestry_parent_chat_id:null}})
 })
 
 test('after deletion the newest remaining chat belongs to the same character',()=>{expect(mostRecentChat([{id:'deleted',character_id:'a',updated_at:'2030-01-01'},{id:'wrong',character_id:'b',updated_at:'2031-01-01'},{id:'old',character_id:'a',updated_at:1700000000},{id:'new',character_id:'a',updated_at:1800000000000}],'deleted','a')).toBe('new')})
@@ -38,3 +38,10 @@ test('whole-tree deletion checks the entire plan before deleting children first'
 })
 test('a foreign chat aborts whole-tree deletion before any writes',async()=>{const methods:string[]=[];await expect(deleteChatTree(async(method,path)=>{methods.push(method);return{id:path.split('/').pop(),character_id:path.endsWith('/foreign')?'other':'character'}},['root','foreign'],'character')).rejects.toThrow('changed');expect(methods).toEqual(['GET','GET'])})
 test('partial tree deletion reports exactly the confirmed removals and stops',async()=>{const writes:string[]=[];try{await deleteChatTree(async(method,path)=>{if(method==='GET')return{id:path.split('/').pop(),character_id:'character'};writes.push(path);if(path==='/chats/a')throw Error('Connection failed');return{success:true}},['root','a','child'],'character');throw Error('Expected failure')}catch(error:any){expect(error.removed).toEqual(['child']);expect(error.message).toContain('1 chat deleted');expect(writes).toEqual(['/chats/child','/chats/a'])}})
+
+test('moving a chat preserves its messages and descendants under the chosen parent',()=>{const moving=node('moving',[node('child')]);moving.messages=[{id:'m',index:0,role:'user',preview:'keep',timestamp:0,swipeCount:1,swipeId:0}];const original=[node('old',[moving]),node('new')],next=moveChatInForest(original,'moving','new');expect(next[0].children).toEqual([]);expect(next[1].children[0].chatId).toBe('moving');expect(next[1].children[0].parentId).toBe('new');expect(next[1].children[0].forkAtIndex).toBe(null);expect(next[1].children[0].messages).toBe(moving.messages);expect(next[1].children[0].children[0].chatId).toBe('child');expect(original[0].children.length).toBe(1)})
+test('a whole parent chat can move without losing its branches',()=>{const next=moveChatInForest([node('old',[node('child')]),node('new')],'old','new');expect(next.map(n=>n.chatId)).toEqual(['new']);expect(next[0].children[0].children[0].chatId).toBe('child')})
+test('model rejects moving into itself or its descendants',()=>{const forest=[node('parent',[node('child')])];expect(()=>moveChatInForest(forest,'parent','child')).toThrow('itself');expect(()=>moveChatInForest(forest,'parent','parent')).toThrow('itself')})
+test('move patches only the source parent metadata and verifies the result',async()=>{const calls:any[]=[];await moveChat(async(method,path,body)=>{calls.push({method,path,body});if(method==='GET')return{id:path.split('/').pop(),character_id:'character',metadata:{}};return{id:'source',metadata:body}},'source','target','character');expect(calls).toEqual([{method:'GET',path:'/chats/source',body:undefined},{method:'GET',path:'/chats/target',body:undefined},{method:'PATCH',path:'/chats/source/metadata',body:{branched_from:'target',branch_at_message:null,tapestry_standalone:false,tapestry_parent_chat_id:'target'}}])})
+test('move rejects cross-character and newly circular destinations before writing',async()=>{let writes=0;await expect(moveChat(async(method,path)=>{if(method==='PATCH')writes++;return{id:path.split('/').pop(),character_id:path.endsWith('/target')?'other':'character',metadata:{}}},'source','target','character')).rejects.toThrow('changed');await expect(moveChat(async(method,path)=>{if(method==='PATCH')writes++;return{id:path.split('/').pop(),character_id:'character',metadata:{branched_from:path.endsWith('/target')?'source':null}}},'source','target','character')).rejects.toThrow('own branches');expect(writes).toBe(0)})
+test('unconfirmed move reports failure rather than changing the displayed tree',async()=>{await expect(moveChat(async(method,path)=>method==='GET'?{id:path.split('/').pop(),character_id:'character',metadata:{}}:{id:'source',metadata:{}},'source','target','character')).rejects.toThrow('did not confirm')})

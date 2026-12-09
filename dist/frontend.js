@@ -201,7 +201,7 @@ async function mutateChat(request, id, characterId, action) {
     if (result?.success !== true)
       throw Error("Lumiverse did not confirm the deletion. Refresh to check its state.");
   } else {
-    const result = await request("PATCH", path + "/metadata", { branched_from: null, branch_at_message: null, tapestry_standalone: true });
+    const result = await request("PATCH", path + "/metadata", { branched_from: null, branch_at_message: null, tapestry_standalone: true, tapestry_parent_chat_id: null });
     if (result?.id !== id || result?.metadata?.branched_from || result?.metadata?.branch_at_message || result?.metadata?.tapestry_standalone !== true)
       throw Error("Lumiverse did not confirm that the branch is standalone. Refresh to check its state.");
   }
@@ -253,6 +253,67 @@ async function deleteChatTree(request, ids, characterId) {
     throw new ChatTreeDeleteError((removed.length ? `${removed.length} ${removed.length === 1 ? "chat" : "chats"} deleted before the operation stopped. ` : "") + (error?.message || "Could not delete the branch tree"), removed);
   }
 }
+function moveChatInForest(forest, id, parentId) {
+  const nodes = new Map, parents = new Map;
+  for (const root of forest) {
+    const index = indexTree(root);
+    for (const [key, node] of index.nodes)
+      nodes.set(key, node);
+    for (const [key, parent] of index.parents)
+      parents.set(key, parent);
+  }
+  const moving = nodes.get(id);
+  if (!moving || !nodes.has(parentId))
+    throw Error("The chat or destination is no longer available. Refresh the library.");
+  if (indexTree(moving).nodes.has(parentId))
+    throw Error("A chat cannot move into itself or one of its branches.");
+  parents.set(id, parentId);
+  const copies = new Map;
+  for (const [key, node] of nodes)
+    copies.set(key, { ...node, children: [], ...key === id ? { parentId, forkAtIndex: null, branchPath: null } : {} });
+  const roots = [];
+  for (const [key, node] of copies) {
+    const parent = parents.get(key);
+    if (parent && copies.has(parent)) {
+      node.parentId = parent;
+      copies.get(parent).children.push(node);
+    } else
+      roots.push(node);
+  }
+  return roots;
+}
+async function moveChat(request, id, parentId, characterId) {
+  if (id === parentId)
+    throw Error("A chat cannot be its own parent.");
+  const get = async (chatId) => {
+    const chat = await request("GET", "/chats/" + encodeURIComponent(chatId));
+    if (chat?.id !== chatId || characterId && chat.character_id !== characterId)
+      throw Error("This chat or destination changed. Refresh before moving it.");
+    return chat;
+  };
+  const source = await get(id), destination = await get(parentId);
+  if (source.character_id !== destination.character_id)
+    throw Error("Choose a parent chat for the same character.");
+  const seen = new Set([parentId]);
+  let ancestor = destination.metadata?.branched_from;
+  while (typeof ancestor === "string" && ancestor) {
+    if (ancestor === id)
+      throw Error("A chat cannot move into one of its own branches.");
+    if (seen.has(ancestor))
+      throw Error("The destination has a circular parent link. Make it standalone first.");
+    seen.add(ancestor);
+    try {
+      ancestor = (await get(ancestor)).metadata?.branched_from;
+    } catch (error) {
+      if (error?.status === 404)
+        break;
+      throw error;
+    }
+  }
+  const result = await request("PATCH", "/chats/" + encodeURIComponent(id) + "/metadata", { branched_from: parentId, branch_at_message: null, tapestry_standalone: false, tapestry_parent_chat_id: parentId });
+  if (result?.id !== id || result?.metadata?.branched_from !== parentId || result?.metadata?.branch_at_message != null || result?.metadata?.tapestry_standalone === true || result?.metadata?.tapestry_parent_chat_id !== parentId)
+    throw Error("Lumiverse did not confirm the move. Refresh to check its state.");
+}
 
 // src/library-styles.ts
 var LIBRARY_CSS = `
@@ -270,7 +331,7 @@ var LIBRARY_CSS = `
 @container(min-width:720px){.bl-main{flex-direction:row}.bl-browser{flex:1}.bl-reader{flex:0 0 300px;max-height:100%;border-top:0;border-left:1px solid var(--bl-line)}.bl-readerbody{flex:1}.bl-grid{grid-template-columns:repeat(auto-fill,minmax(185px,1fr))}}
 @media(max-width:600px){.ctv-root.bl-library-fullscreen{inset:8px}.bl-head{padding:8px 10px}.bl-toolbar{padding:6px 10px}.bl-browser{padding:10px}.bl-story{max-width:none}.bl-reader{max-height:52%}}
 @media(pointer:coarse){.bl-icon{width:36px;min-height:36px;flex-basis:36px}.bl-disclose{min-height:36px}.bl-edit{width:36px;height:36px}.bl-swipe,.bl-index{font-size:16px!important;min-height:36px}.bl-rename input{font-size:16px}.bl-btn{min-height:36px}}
-.bl-card-actions{display:flex;gap:3px;align-items:center;margin-left:auto}.bl-card-actions .bl-delete{color:var(--lumiverse-error,#b34356)}
+.bl-cardfoot{flex-wrap:wrap}.bl-move-label{display:flex;flex-direction:column;gap:5px;font-size:12px}.bl-move-destination{width:100%;max-width:none;flex:none}.bl-card-actions{display:flex;gap:3px;align-items:center;margin-left:auto}.bl-card-actions .bl-delete{color:var(--lumiverse-error,#b34356)}
 .bl-host.bl-popup{width:min(840px,calc(100vw - 32px));height:min(820px,calc(100dvh - 40px));max-width:calc(100vw - 32px);max-height:calc(100dvh - 40px);margin:auto;padding:0;border:1px solid var(--bl-line);border-radius:12px;box-shadow:0 18px 60px rgba(0,0,0,.22);overflow:hidden;container-type:normal}
 .bl-popup:not([open]){display:none!important}.bl-popup::backdrop{background:rgba(0,0,0,.35)}.bl-popup .bl-readerbody{flex:1;max-height:none;padding:16px;gap:14px}.bl-popup .bl-readerbar{padding:12px 16px}.bl-popup .bl-readername{font-size:14px}.bl-thread-message{background:var(--bl-bg);border:1px solid var(--bl-line);border-radius:9px;padding:12px;flex:0 0 auto}.bl-thread-message .bl-readertext{margin-top:8px}.bl-thread-message .bl-messagehead{flex-wrap:nowrap}.bl-host.bl-action-dialog{width:min(420px,calc(100vw - 32px));height:auto;max-height:calc(100dvh - 40px)}.bl-danger{background:var(--lumiverse-error,#b34356);border-color:var(--lumiverse-error,#b34356);color:white!important}
 @media(max-width:600px){.bl-host.bl-popup{width:calc(100vw - 16px);max-width:calc(100vw - 16px);height:calc(100dvh - 24px);max-height:calc(100dvh - 24px)}.bl-host.bl-action-dialog{height:auto}.bl-popup .bl-readerbody{padding:12px}.bl-thread-message{padding:10px}}
@@ -286,6 +347,7 @@ var icons = {
   left: "M15 6l-6 6 6 6",
   close: "M6 6l12 12|M6 18L18 6",
   select: "M3 6l2 2 4-4|M11 6h10|M3 14l2 2 4-4|M11 14h10|M11 21h10",
+  move: "M3 7h7l2 2h9v11H3z|M14 3h7v7|M21 3l-8 8",
   trash: "M3 6h18|M8 6V3h8v3|M5 6l1 15h12l1-15|M10 10v7|M14 10v7",
   detach: "M5 3v5a4 4 0 0 0 4 4h6|M12 8l4 4-4 4|M19 3v18",
   pencil: "M4 16l11-11 4 4-11 11-5 1z|M13 7l4 4",
@@ -628,6 +690,10 @@ function createBranchLibrary(parent, adapter) {
       }, "pencil", true);
       edit.className = "bl-edit";
       cardActions.append(edit);
+      const move = button("Move " + node.chatName + " to another parent", () => moveDialog(node), "move", true);
+      move.className = "bl-edit";
+      move.disabled = !moveDestinations(node).length;
+      cardActions.append(move);
       if (node.parentId) {
         const detach = button("Make standalone " + node.chatName, () => confirmAction(node, "standalone"), "detach", true);
         detach.className = "bl-edit";
@@ -795,6 +861,84 @@ function createBranchLibrary(parent, adapter) {
       actionDialog.close();
     actionDialog?.remove();
     actionDialog = null;
+  }
+  function moveDestinations(node) {
+    const blocked = indexTree(node).nodes;
+    return adapter.getRoots().filter((root) => !blocked.has(root.chatId) && root.chatId !== node.parentId);
+  }
+  function moveDialog(node) {
+    const destinations = moveDestinations(node);
+    if (!destinations.length)
+      return;
+    closeAction();
+    const character = characterId;
+    actionDialog = element("dialog", "bl-host bl-popup bl-action-dialog");
+    const dialog = actionDialog;
+    dialog.setAttribute("aria-label", "Move chat");
+    const body = element("div", "bl-readerbody"), label = element("label", "bl-move-label", "New parent chat"), select = element("select", "bl-story bl-move-destination");
+    select.setAttribute("aria-label", "New parent chat");
+    for (const parent of destinations) {
+      const option = element("option", "", parent.chatName || "Untitled chat");
+      option.value = parent.chatId;
+      select.append(option);
+    }
+    label.append(select);
+    body.append(element("strong", "", "Move chat"), element("p", "bl-readertext", node.chatName), label, element("p", "bl-muted", "Messages and any branches under this chat stay together."));
+    const error = element("p", "bl-status");
+    error.setAttribute("role", "alert");
+    const actions = element("div", "bl-nav");
+    const cancel = button("Cancel", () => closeAction()), move = button("Move chat", () => {
+      if (actionBusy)
+        return;
+      const target = select.value;
+      actionBusy = true;
+      dialog.setAttribute("aria-busy", "true");
+      move.disabled = true;
+      cancel.disabled = true;
+      select.disabled = true;
+      error.textContent = "";
+      adapter.move(node, target).then(() => {
+        if (disposed || characterId !== character)
+          return;
+        closeAction();
+        rootId = target;
+        selectedId = node.chatId;
+        storyOverride = true;
+        prefs.focus = false;
+        prefs.expanded[target] = true;
+        if (characterId)
+          prefs.stories[characterId] = target;
+        const parent = adapter.getRoots().find((r) => r.chatId === target);
+        if (parent)
+          limit = Math.max(120, visibleBranches(parent, prefs, adapter.getActiveChat()).rows.findIndex((n) => n.chatId === node.chatId) + 1);
+        save();
+        render();
+        grid.querySelector('[data-chat-id="' + CSS.escape(node.chatId) + '"]')?.scrollIntoView({ block: "nearest" });
+      }).catch((reason) => {
+        if (disposed || characterId !== character)
+          return;
+        error.textContent = String(reason.message || reason);
+        error.dataset.error = "true";
+        move.disabled = false;
+        cancel.disabled = false;
+        select.disabled = false;
+      }).finally(() => {
+        actionBusy = false;
+        dialog.removeAttribute("aria-busy");
+      });
+    });
+    move.classList.add("bl-primary");
+    actions.append(cancel, move);
+    body.append(error, actions);
+    dialog.append(body);
+    document.body.append(dialog);
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      if (!actionBusy)
+        closeAction();
+    });
+    dialog.showModal();
+    select.focus();
   }
   function confirmAction(node, kind) {
     closeAction();
@@ -1603,6 +1747,17 @@ function setup(ctx) {
       if (!Array.isArray(page?.data))
         throw new Error("Lumiverse did not return messages");
       return page.data.map((m) => ({ id: m.id, content: typeof m.content === "string" ? m.content : "" }));
+    },
+    move: async (node, parentId) => {
+      const character = currentCharacterId;
+      moveChatInForest(roots, node.chatId, parentId);
+      await moveChat(hostApi, node.chatId, parentId, character);
+      if (currentCharacterId === character) {
+        ++treeReqSeq;
+        clearTimeout(autoRefreshTimer);
+        roots = moveChatInForest(roots, node.chatId, parentId);
+        requestTree({ type: "get_tree_for_chat", chatId: node.chatId });
+      }
     },
     remove: async (node) => {
       const character = currentCharacterId;
@@ -4258,8 +4413,11 @@ function setup(ctx) {
       headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
       body: body !== undefined ? JSON.stringify(body) : undefined
     });
-    if (!res.ok)
-      throw new Error(`${method} ${path.split("/").slice(0, 3).join("/")} failed (${res.status})`);
+    if (!res.ok) {
+      const error = new Error(`${method} ${path.split("/").slice(0, 3).join("/")} failed (${res.status})`);
+      error.status = res.status;
+      throw error;
+    }
     return res.status === 204 ? null : res.json();
   }
   async function createBranchAndGo(chatId, msg, prepare) {

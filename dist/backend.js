@@ -311,6 +311,8 @@ async function handleGetTreeData(characterId, userId, preferChatId = null, reqId
       const parentId = chat?.metadata?.branched_from;
       if (!parentId || !chatById.has(parentId))
         return null;
+      if (chat.metadata?.tapestry_parent_chat_id === parentId)
+        return null;
       const parentMsgsArr = messagesMap.get(parentId) ?? [];
       const branchAtMsgId = chat.metadata?.branch_at_message;
       if (branchAtMsgId) {

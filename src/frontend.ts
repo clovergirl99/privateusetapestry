@@ -1,6 +1,6 @@
 import { deleteSelectedMessages, removeMessagesFromForest } from './message-actions'
 import { indexTree } from './library-model'
-import { changeForest, mutateChat, mostRecentChat, deleteChatTree } from './chat-actions'
+import { changeForest, mutateChat, mostRecentChat, deleteChatTree, moveChat, moveChatInForest } from './chat-actions'
 import { createBranchLibrary } from './library'
 // src/frontend.ts — Tapestry
 //
@@ -486,6 +486,17 @@ export function setup(ctx: SpindleFrontendContext) {
       const page=await hostApi('GET','/chats/'+encodeURIComponent(chatId)+'/messages?limit='+limit+'&offset='+offset)
       if(!Array.isArray(page?.data))throw new Error('Lumiverse did not return messages')
       return page.data.map(m=>({id:m.id,content:typeof m.content==='string'?m.content:''}))
+    },
+    move: async (node, parentId) => {
+      const character=currentCharacterId
+      moveChatInForest(roots,node.chatId,parentId) // validate against the displayed tree before writing
+      await moveChat(hostApi,node.chatId,parentId,character)
+      if(currentCharacterId===character){
+        ++treeReqSeq
+        clearTimeout(autoRefreshTimer)
+        roots=moveChatInForest(roots,node.chatId,parentId)
+        requestTree({type:'get_tree_for_chat',chatId:node.chatId})
+      }
     },
     remove: async node => {
       const character=currentCharacterId
@@ -3554,7 +3565,7 @@ export function setup(ctx: SpindleFrontendContext) {
       headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
       body: body !== undefined ? JSON.stringify(body) : undefined,
     })
-    if (!res.ok) throw new Error(`${method} ${path.split('/').slice(0, 3).join('/')} failed (${res.status})`)
+    if (!res.ok) {const error:any=new Error(`${method} ${path.split('/').slice(0, 3).join('/')} failed (${res.status})`);error.status=res.status;throw error}
     return res.status === 204 ? null : res.json()
   }
 

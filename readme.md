@@ -2,6 +2,12 @@
 
 A compact library of your character’s chat branches, based on [BitHappy’s Tapestry](https://github.com/BitHappy/Tapestry). Runs inside Lumiverse on desktop and mobile.
 
+## v1.5.0
+
+The move icon beside Rename opens **Move chat**, where you choose another parent chat for this character. The chat keeps all of its messages and its nested branches move with it. The destination is selected after saving, while the active conversation stays unchanged. Moving a standalone parent beneath another parent is supported too.
+
+Destinations exclude the current direct parent, the chat itself, and its descendants. The server-side parent chain is checked again before the metadata update. A moved chat is grouped under its chosen parent without inventing a message fork point. The grouping is restored on reload; Make standalone can detach it again.
+
 ## v1.4.0
 
 A chat’s trash button now offers **Delete chat and all branches** when it has descendants. This opens a separate confirmation with the exact chat count, including every nested branch. Only that confirmed set is deleted, children first; other chats remain. The original **Delete chat** action still keeps child branches.

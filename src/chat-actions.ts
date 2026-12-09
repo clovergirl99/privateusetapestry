@@ -19,7 +19,7 @@ export async function mutateChat(request:(method:string,path:string,body?:unknow
     const result=await request('DELETE',path)
     if(result?.success!==true)throw Error('Lumiverse did not confirm the deletion. Refresh to check its state.')
   }else{
-    const result=await request('PATCH',path+'/metadata',{branched_from:null,branch_at_message:null,tapestry_standalone:true})
+    const result=await request('PATCH',path+'/metadata',{branched_from:null,branch_at_message:null,tapestry_standalone:true,tapestry_parent_chat_id:null})
     if(result?.id!==id||result?.metadata?.branched_from||result?.metadata?.branch_at_message||result?.metadata?.tapestry_standalone!==true)throw Error('Lumiverse did not confirm that the branch is standalone. Refresh to check its state.')
   }
 }
@@ -49,4 +49,33 @@ export async function deleteChatTree(request:(method:string,path:string,body?:un
    }
    return removed
  }catch(error:any){throw new ChatTreeDeleteError((removed.length?`${removed.length} ${removed.length===1?'chat':'chats'} deleted before the operation stopped. `:'')+(error?.message||'Could not delete the branch tree'),removed)}
+}
+
+export function moveChatInForest(forest:LibraryNode[],id:string,parentId:string):LibraryNode[]{
+ const nodes=new Map<string,LibraryNode>(),parents=new Map<string,string>()
+ for(const root of forest){const index=indexTree(root);for(const [key,node]of index.nodes)nodes.set(key,node);for(const [key,parent]of index.parents)parents.set(key,parent)}
+ const moving=nodes.get(id)
+ if(!moving||!nodes.has(parentId))throw Error('The chat or destination is no longer available. Refresh the library.')
+ if(indexTree(moving).nodes.has(parentId))throw Error('A chat cannot move into itself or one of its branches.')
+ parents.set(id,parentId)
+ const copies=new Map<string,LibraryNode>()
+ for(const[key,node]of nodes)copies.set(key,{...node,children:[],...(key===id?{parentId,forkAtIndex:null,branchPath:null}:{})})
+ const roots:LibraryNode[]=[]
+ for(const[key,node]of copies){const parent=parents.get(key);if(parent&&copies.has(parent)){node.parentId=parent;copies.get(parent)!.children.push(node)}else roots.push(node)}
+ return roots
+}
+export async function moveChat(request:(method:string,path:string,body?:unknown)=>Promise<any>,id:string,parentId:string,characterId:string|null){
+ if(id===parentId)throw Error('A chat cannot be its own parent.')
+ const get=async(chatId:string)=>{const chat=await request('GET','/chats/'+encodeURIComponent(chatId));if(chat?.id!==chatId||(characterId&&chat.character_id!==characterId))throw Error('This chat or destination changed. Refresh before moving it.');return chat}
+ const source=await get(id),destination=await get(parentId)
+ if(source.character_id!==destination.character_id)throw Error('Choose a parent chat for the same character.')
+ const seen=new Set<string>([parentId]);let ancestor=destination.metadata?.branched_from
+ while(typeof ancestor==='string'&&ancestor){
+   if(ancestor===id)throw Error('A chat cannot move into one of its own branches.')
+   if(seen.has(ancestor))throw Error('The destination has a circular parent link. Make it standalone first.')
+   seen.add(ancestor)
+   try{ancestor=(await get(ancestor)).metadata?.branched_from}catch(error:any){if(error?.status===404)break;throw error}
+ }
+ const result=await request('PATCH','/chats/'+encodeURIComponent(id)+'/metadata',{branched_from:parentId,branch_at_message:null,tapestry_standalone:false,tapestry_parent_chat_id:parentId})
+ if(result?.id!==id||result?.metadata?.branched_from!==parentId||result?.metadata?.branch_at_message!=null||result?.metadata?.tapestry_standalone===true||result?.metadata?.tapestry_parent_chat_id!==parentId)throw Error('Lumiverse did not confirm the move. Refresh to check its state.')
 }
