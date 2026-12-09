@@ -45,7 +45,7 @@ function reconstructImportedLinks(chatById, messagesMap, rawByChat) {
   const nameOf = new Map;
   for (const c of chats)
     nameOf.set(c.id, parseStName(stNameOf(c)));
-  const looksImported = chats.some((c) => !c.metadata?.branched_from && (nameOf.get(c.id).style !== null || (rawByChat.get(c.id) ?? []).some((m) => typeof m?.extra?.bookmark_link === "string")));
+  const looksImported = chats.some((c) => !c.metadata?.branched_from && !c.metadata?.tapestry_standalone && (nameOf.get(c.id).style !== null || (rawByChat.get(c.id) ?? []).some((m) => typeof m?.extra?.bookmark_link === "string")));
   if (!looksImported)
     return 0;
   const idOfText = new Map;
@@ -188,7 +188,7 @@ function reconstructImportedLinks(chatById, messagesMap, rawByChat) {
   const chosen = new Map;
   const NO_BAN = new Set;
   for (const child of chats) {
-    if (child.metadata?.branched_from)
+    if (child.metadata?.branched_from || child.metadata?.tapestry_standalone)
       continue;
     const bk = bookmarkParent.get(norm(stNameOf(child)));
     if (bk && bk.parentId !== child.id && (fpOf.get(bk.parentId) ?? []).length) {
@@ -264,31 +264,6 @@ function reconstructImportedLinks(chatById, messagesMap, rawByChat) {
     reconstructed++;
   }
   return reconstructed;
-}
-var ST_STAMP = /\d{4}-\d{2}-\d{2}\s*@\s*\d{1,2}h\s*\d{1,2}m\s*\d{1,2}s/;
-function dropDuplicateImports(chats, rawByChat, preferId) {
-  const groups = new Map;
-  for (const c of chats) {
-    const name = (c.name || "").trim();
-    if (c.metadata?.branched_from || !ST_STAMP.test(name))
-      continue;
-    const content = (rawByChat.get(c.id) ?? []).map((m) => [m.role, m.content, ...m.swipes ?? []]);
-    const key = JSON.stringify([name, content]);
-    if (!groups.has(key))
-      groups.set(key, []);
-    groups.get(key).push(c);
-  }
-  const dropped = new Map;
-  for (const group of groups.values()) {
-    if (group.length < 2)
-      continue;
-    const keep = group.find((c) => c.id === preferId) ?? group.slice().sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0))[0];
-    for (const c of group) {
-      if (c !== keep)
-        dropped.set(c.id, keep.id);
-    }
-  }
-  return dropped;
 }
 function breakParentLoops(allChats, chatById, childrenOf, rootIds) {
   const reached = new Set;
@@ -462,23 +437,6 @@ async function handleGetTreeData(characterId, userId, preferChatId = null, reqId
           greeting: m.extra?.greeting === true ? Number.isInteger(m.extra.greeting_index) ? m.extra.greeting_index : 0 : undefined
         };
       }));
-    }
-    const dupes = dropDuplicateImports(allChats, rawByChat, preferChatId);
-    if (dupes.size) {
-      spindle.log.info(`[tapestry] hid ${dupes.size} duplicate imported chat(s)`);
-      for (let i = allChats.length - 1;i >= 0; i--) {
-        if (dupes.has(allChats[i].id))
-          allChats.splice(i, 1);
-      }
-      for (const c of allChats) {
-        const from = c.metadata?.branched_from;
-        const keptId = from && dupes.get(from);
-        if (!keptId)
-          continue;
-        const idx = (rawByChat.get(from) ?? []).findIndex((m) => m.id === c.metadata.branch_at_message);
-        const keptMsg = idx >= 0 ? rawByChat.get(keptId)?.[idx] : undefined;
-        c.metadata = { ...c.metadata, branched_from: keptId, branch_at_message: keptMsg?.id ?? c.metadata.branch_at_message };
-      }
     }
     const chatById = new Map(allChats.map((c) => [c.id, c]));
     const reconstructed = reconstructImportedLinks(chatById, messagesMap, rawByChat);

@@ -221,7 +221,7 @@ function reconstructImportedLinks(
   // Nothing here looks like an ST import — skip the whole pass (and its O(n²)
   // prefix scan) so native-only trees are untouched and cost nothing.
   const looksImported = chats.some(c =>
-    !c.metadata?.branched_from &&
+    !c.metadata?.branched_from && !c.metadata?.tapestry_standalone &&
     (nameOf.get(c.id)!.style !== null ||
       (rawByChat.get(c.id) ?? []).some(m => typeof m?.extra?.bookmark_link === 'string')));
   if (!looksImported) return 0;
@@ -380,7 +380,7 @@ function reconstructImportedLinks(
   const NO_BAN = new Set<string>();
 
   for (const child of chats) {
-    if (child.metadata?.branched_from) continue;      // native branch, leave it
+    if (child.metadata?.branched_from || child.metadata?.tapestry_standalone) continue;      // native branch, leave it
 
     const bk = bookmarkParent.get(norm(stNameOf(child)));
     if (bk && bk.parentId !== child.id && (fpOf.get(bk.parentId) ?? []).length) {
@@ -634,21 +634,8 @@ async function handleGetTreeData(characterId: string, userId: string, preferChat
       }));
     }
 
-    const dupes = dropDuplicateImports(allChats, rawByChat, preferChatId);
-    if (dupes.size) {
-      spindle.log.info(`[tapestry] hid ${dupes.size} duplicate imported chat(s)`);
-      for (let i = allChats.length - 1; i >= 0; i--) {
-        if (dupes.has(allChats[i].id)) allChats.splice(i, 1);
-      }
-      for (const c of allChats) {
-        const from = c.metadata?.branched_from;
-        const keptId = from && dupes.get(from);
-        if (!keptId) continue;
-        const idx = (rawByChat.get(from) ?? []).findIndex(m => m.id === c.metadata.branch_at_message);
-        const keptMsg = idx >= 0 ? rawByChat.get(keptId)?.[idx] : undefined;
-        c.metadata = { ...c.metadata, branched_from: keptId, branch_at_message: keptMsg?.id ?? c.metadata.branch_at_message };
-      }
-    }
+    // All chats means every stored chat, including separately imported copies.
+    // Keep their IDs distinct instead of hiding apparently identical imports.
 
     // Build parent → children map and collect roots
     const chatById = new Map<string, any>(allChats.map((c: any) => [c.id, c]));

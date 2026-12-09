@@ -1,9 +1,9 @@
 {
-  "version": "1.1.1",
+  "version": "1.2.0",
   "name": "Branch Library",
   "identifier": "tapestry_branch_library",
   "author": "clovergirl99; based on BitHappy\u2019s MIT-licensed Tapestry",
-  "description": "A compact, collapsible library of your character chat branches, with persistent layout, message previews, swipes in a card-only interface.",
+  "description": "A compact, collapsible library of your character chat branches, with persistent layout, popup chat reading and chat actions in a card-only interface.",
   "permissions": [
     "chats",
     "chat_mutation"

@@ -1,3 +1,4 @@
+import { changeForest, mutateChat } from './chat-actions'
 import { createBranchLibrary } from './library'
 // src/frontend.ts — Tapestry
 //
@@ -450,7 +451,7 @@ export function setup(ctx: SpindleFrontendContext) {
     library.setFullscreen(true)
   }
   const onLibraryEscape = (event: KeyboardEvent) => {
-    if (event.key === 'Escape' && libraryOverlay) closeLibraryFullscreen()
+    if (event.key === 'Escape' && libraryOverlay && !document.querySelector('.bl-popup[open]')) closeLibraryFullscreen()
   }
   window.addEventListener('keydown', onLibraryEscape)
   const library = createBranchLibrary(librarySurface, {
@@ -474,7 +475,23 @@ export function setup(ctx: SpindleFrontendContext) {
       await hostApi('PUT', '/chats/' + encodeURIComponent(node.chatId), { name })
       updateNodeName(roots, node.chatId, name)
     },
-    greetings: (anchor, node, msg) => showGreetingTooltip(anchor, node, msg),
+    messages: async (chatId, offset, limit) => {
+      const page=await hostApi('GET','/chats/'+encodeURIComponent(chatId)+'/messages?limit='+limit+'&offset='+offset)
+      if(!Array.isArray(page?.data))throw new Error('Lumiverse did not return messages')
+      return page.data.map(m=>({id:m.id,content:typeof m.content==='string'?m.content:''}))
+    },
+    remove: async node => {
+      const character=currentCharacterId
+      await mutateChat(hostApi,node.chatId,character,'delete')
+      ++treeReqSeq // reject a tree snapshot taken before this mutation
+      roots=changeForest(roots,node.chatId,'delete')
+      if(activeChatId===node.chatId){activeChatId=null;await (ctx as any).host?.surfaces?.invoke({kind:'route',id:'/'},{})}
+    },
+    standalone: async node => {
+      await mutateChat(hostApi,node.chatId,currentCharacterId,'standalone')
+      ++treeReqSeq
+      roots=changeForest(roots,node.chatId,'standalone')
+    },
     reload: () => reloadBtn.click(),
     fullscreen: () => toggleLibraryFullscreen(),
     addStyle: css => ctx.dom.addStyle(css),

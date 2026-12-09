@@ -30,7 +30,7 @@ test('duplicate/cyclic nodes cannot freeze the index or visible list',()=>{
  expect(indexTree(tree).nodes.size).toBe(2);expect(visibleBranches(tree,cleanPrefs({allBranches:false,expanded:{child:true}}),null).rows.length).toBe(2)
 })
 test('invalid layout fields never enable arbitrary branches',()=>{
- expect(cleanPrefs({compact:'false',focus:'yes',expanded:{a:'true',b:true},stories:{x:9,y:'root'}})).toEqual({compact:true,allBranches:true,focus:false,previewOpen:false,expanded:{b:true},stories:{y:'root'}})
+ expect(cleanPrefs({compact:'false',focus:'yes',expanded:{a:'true',b:true},stories:{x:9,y:'root'}})).toEqual({compact:true,allBranches:true,allChats:true,focus:false,previewOpen:false,expanded:{b:true},stories:{y:'root'}})
 })
 test('layout is stored and restored independently of extension initialization',async()=>{
  let value:unknown;const request=async(_url:any,init?:RequestInit)=>{if(init?.method==='PUT')value=JSON.parse(String(init.body)).value;return value?Response.json({value}):new Response('',{status:404})}

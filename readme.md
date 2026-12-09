@@ -2,6 +2,15 @@
 
 A compact library of your character’s chat branches, based on [BitHappy’s Tapestry](https://github.com/BitHappy/Tapestry). Runs inside Lumiverse on desktop and mobile.
 
+## v1.2.0
+
+- Click a card to read the conversation in a scrollable popup. It starts at the latest messages; Load earlier messages adds older batches. Escape, the close button, or the backdrop closes the reader.
+- Swipe browsing is removed. The reader shows the chat’s current conversation only.
+- Delete is beside Rename. Deletion requires confirmation and targets one verified chat; existing child branches are kept as separate parent chats.
+- Make standalone detaches a branch into its own parent chat without copying or deleting its messages. Its children stay with it. An explicit marker prevents imported branches from being automatically reattached.
+- The dropdown lists every chat, including individual branches and unbranched chats. All chats is the default card scope; a specific dropdown choice shows that chat and its descendants.
+- Separately imported copies remain visible as distinct chats.
+
 ## v1.1.1
 
 A branch count includes all nested descendants. Expanding it now reveals that entire subtree as cards, even when deeper levels were previously collapsed. The graph/map button is removed; navigation and expansion stay in the card interface. Latest-message excerpts remain visible on every card.
@@ -17,23 +26,20 @@ All branches, including deeply nested branches, are included by default. **All**
 - See all branches by default, or collapse individual branches when needed. Separate branches remember their own open/closed state.
 - At most 120 visible cards are initially rendered. Show more loads the next batch, keeping large libraries responsive.
 - Current chat reveals its parent path and opens its preview. Focus current path hides unrelated branches.
-- Collapse all returns to the original chat and its direct branches.
-- Story picker for separate original chats.
-- Account settings store expansion, compact mode, focus, story choice, and preview visibility under a stable version-independent key. Save failures are displayed.
+- Collapse all shows just the parent chats in the selected scope.
+- Chat picker for every individual chat, branch, and unbranched conversation.
+- Account settings store expansion, compact mode, focus, story choice, under a stable version-independent key. Save failures are displayed.
 
 ## Reading and actions
 
-Select a branch to open its message reader. The reader sits beside the cards in wide panels and below them in narrow panels. Close it to recover the space.
+Select any card to open its scrollable conversation popup, without switching the active chat. Full text loads in batches when needed; message content is displayed as inert plain text.
 
-- Previous/next message and a message-number field.
-- Full text is fetched when needed; messages remain plain text for safe reading.
-- Preview alternate swipes without changing the original chat’s selection.
-- Copy the complete selected message or swipe.
-- Go to the selected message, including messages in other chats.
-- Create a branch from the selected message/swipe after an explicit confirmation. The selected swipe applies to the new branch only.
-- Rename any branch from its card’s pencil button.
-- Greetings list, including the original extension’s greeting actions.
+- Load earlier messages to read longer conversations.
+- The arrow on a message opens its actions: copy, go to message, or branch from that message after confirmation.
+- Previous/next and a message-number field are available in the message actions view.
+- Rename, Make standalone, and Delete live on each card. Standalone and Delete require confirmation and display server errors without pretending the operation succeeded.
 - Expand the library into a larger window. Press Escape or its expand button again to return.
+- Popups do not reopen automatically after an extension reload.
 
 The interface stays in card view. Branch counts expand cards; there is no map/graph button.
 
@@ -41,23 +47,23 @@ The interface stays in card view. Branch counts expand cards; there is no map/gr
 
 In Lumiverse’s extension manager, install `https://github.com/clovergirl99/privateusetapestry` and enable **Branch Library**. It has its own extension identifier, `tapestry_branch_library`; its tab is **Branches**. Chats and branches are read from your existing Lumiverse account. Chat data does not need migrating from Tapestry.
 
-Permissions: `chats` and `chat_mutation`, inherited from Tapestry. All runtime requests stay within your Lumiverse instance. Only layout preferences are saved by browsing; selecting a card, reading a swipe, or expanding a branch does not create or modify chats.
+Permissions: `chats` and `chat_mutation`, inherited from Tapestry. All runtime requests stay within your Lumiverse instance. Only layout preferences are saved by browsing; selecting a card, reading messages, or expanding a branch does not create or modify chats.
 
 ## Themes
 
-The library uses Lumiverse’s theme variables and Angel.OS’s existing palette when present. Its own classes use a `bl-` prefix. Narrow layouts keep previews in normal panel layout instead of floating above the composer or other tabs.
+The library uses Lumiverse’s theme variables and Angel.OS’s existing palette when present. Its own classes use a `bl-` prefix. The reader uses a native dialog with its own scroll area and keyboard focus. It closes on character changes and is removed on extension teardown.
 
 ## Development and checks
 
 - `bun run build` builds frontend and backend; no package installation is needed to compile the type-only dependency.
-- `bun test tests/library.test.ts`: tree traversal, independent expansion, current-path filtering, 2,001-node and 10,001-level stress cases, malformed data, persistence and read-back verification.
+- `bun test ./tests`: tree traversal, independent expansion, current-path filtering, 2,001-node and 10,001-level stress cases, malformed data, persistence and read-back verification.
 - `NODE_PATH=<directory containing playwright-core> node tests/browser.cjs`: disposable local Lumiverse fixture at mobile/desktop widths, optionally with `THEME_CSS=<theme file>`.
-- Browser checks cover batch loading, saved layout after teardown, full-message reads, swipes, copy, confirmed branch creation, rename, full-subtree card expansion, fullscreen, character changes, overflow, and listener cleanup.
+- Browser checks cover batch loading, saved layout after teardown, popup reading, full-message reads, absence of swipe controls, copy, confirmed branch creation, rename, verified delete and standalone actions, all-chat dropdown choices, full-subtree card expansion, fullscreen, character changes, overflow, and listener cleanup.
 
 The checks use local fixtures; they do not access or modify a live account’s chats. No live Android-device test is claimed.
 
 ## Attribution
 
-Based on Tapestry commit `6a8cc7d5dc7c3bc648d78ca149f35807ea98a720`, by BitHappy, under the MIT license. Original backend reconstruction is preserved; the legacy map code is retained internally without an exposed map button. See [LICENSE](LICENSE) and [UPSTREAM_README.md](UPSTREAM_README.md).
+Based on Tapestry commit `6a8cc7d5dc7c3bc648d78ca149f35807ea98a720`, by BitHappy, under the MIT license. Original backend reconstruction is preserved, with explicit standalone exclusions and all stored chats retained; the legacy map code is retained internally without an exposed map button. See [LICENSE](LICENSE) and [UPSTREAM_README.md](UPSTREAM_README.md).
 
 Independent adaptation for clovergirl99; not affiliated with BitHappy or Lumiverse.

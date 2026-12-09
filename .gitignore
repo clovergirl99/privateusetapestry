@@ -9,3 +9,5 @@ thumbs.db
 library-*.png
 test-results.log
 tests/geometry.cjs
+
+reader-*.png

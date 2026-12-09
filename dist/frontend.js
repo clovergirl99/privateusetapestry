@@ -12,7 +12,7 @@ function cleanPrefs(raw) {
       if (typeof v === "string" && key !== "__proto__")
         stories[key] = v;
   }
-  return { compact: typeof r.compact === "boolean" ? r.compact : true, allBranches: typeof r.allBranches === "boolean" ? r.allBranches : true, focus: r.focus === true, previewOpen: r.previewOpen === true, expanded, stories };
+  return { compact: typeof r.compact === "boolean" ? r.compact : true, allBranches: typeof r.allBranches === "boolean" ? r.allBranches : true, allChats: typeof r.allChats === "boolean" ? r.allChats : true, focus: r.focus === true, previewOpen: r.previewOpen === true, expanded, stories };
 }
 function indexTree(root) {
   const nodes = new Map, parents = new Map, depths = new Map, descendants = new Map;
@@ -118,6 +118,50 @@ function toggleBranch(prefs, root, chatId) {
   return { ...prefs, allBranches: false, focus: false, expanded };
 }
 
+// src/chat-actions.ts
+function changeForest(forest, id, action) {
+  const nodes = new Map, parents = new Map;
+  for (const root of forest) {
+    const index = indexTree(root);
+    for (const [key, node] of index.nodes)
+      nodes.set(key, node);
+    for (const [key, parent] of index.parents)
+      parents.set(key, parent);
+  }
+  const copies = new Map;
+  for (const [key, node] of nodes)
+    if (!(action === "delete" && key === id))
+      copies.set(key, { ...node, children: [] });
+  const roots = [];
+  for (const [key, node] of copies) {
+    const parent = action === "standalone" && key === id ? undefined : parents.get(key);
+    if (parent && copies.has(parent)) {
+      copies.get(parent).children.push(node);
+      node.parentId = parent;
+    } else {
+      node.parentId = null;
+      node.forkAtIndex = null;
+      node.branchPath = null;
+      roots.push(node);
+    }
+  }
+  return roots;
+}
+async function mutateChat(request, id, characterId, action) {
+  const path = "/chats/" + encodeURIComponent(id), chat = await request("GET", path);
+  if (chat?.id !== id || characterId && chat.character_id !== characterId)
+    throw Error("This chat changed. Refresh the library before trying again.");
+  if (action === "delete") {
+    const result = await request("DELETE", path);
+    if (result?.success !== true)
+      throw Error("Lumiverse did not confirm the deletion. Refresh to check its state.");
+  } else {
+    const result = await request("PATCH", path + "/metadata", { branched_from: null, branch_at_message: null, tapestry_standalone: true });
+    if (result?.id !== id || result?.metadata?.branched_from || result?.metadata?.branch_at_message || result?.metadata?.tapestry_standalone !== true)
+      throw Error("Lumiverse did not confirm that the branch is standalone. Refresh to check its state.");
+  }
+}
+
 // src/library-styles.ts
 var LIBRARY_CSS = `
 .bl-host{--bl-bg:var(--faye-bg,var(--lumiverse-bg,#fffafd));--bl-paper:var(--faye-panel,var(--lumiverse-bg-elevated,#fff));--bl-soft:var(--faye-panel-alt,var(--lumiverse-fill-subtle,#f9edf3));--bl-line:var(--faye-periwinkle-light,var(--lumiverse-border,#ead5df));--bl-text:var(--faye-text,var(--lumiverse-text,#533345));--bl-dim:var(--lumiverse-text-dim,#8b6d7d);--bl-accent:var(--lumiverse-primary,#b75b85);color:var(--bl-text);background:var(--bl-bg);height:100%;min-height:0;min-width:0;overflow:hidden;font-family:inherit;font-size:13px;line-height:1.5;container-type:inline-size;display:flex;flex-direction:column}
@@ -130,6 +174,10 @@ var LIBRARY_CSS = `
 @container(min-width:720px){.bl-main{flex-direction:row}.bl-browser{flex:1}.bl-reader{flex:0 0 300px;max-height:100%;border-top:0;border-left:1px solid var(--bl-line)}.bl-readerbody{flex:1}.bl-grid{grid-template-columns:repeat(auto-fill,minmax(185px,1fr))}}
 @media(max-width:600px){.ctv-root.bl-library-fullscreen{inset:8px}.bl-head{padding:8px 10px}.bl-toolbar{padding:6px 10px}.bl-browser{padding:10px}.bl-story{max-width:none}.bl-reader{max-height:52%}}
 @media(pointer:coarse){.bl-icon{width:36px;min-height:36px;flex-basis:36px}.bl-disclose{min-height:36px}.bl-edit{width:36px;height:36px}.bl-swipe,.bl-index{font-size:16px!important;min-height:36px}.bl-rename input{font-size:16px}.bl-btn{min-height:36px}}
+.bl-card-actions{display:flex;gap:3px;align-items:center;margin-left:auto}.bl-card-actions .bl-delete{color:var(--lumiverse-error,#b34356)}
+.bl-host.bl-popup{width:min(840px,calc(100vw - 32px));height:min(820px,calc(100dvh - 40px));max-width:calc(100vw - 32px);max-height:calc(100dvh - 40px);margin:auto;padding:0;border:1px solid var(--bl-line);border-radius:12px;box-shadow:0 18px 60px rgba(0,0,0,.22);overflow:hidden;container-type:normal}
+.bl-popup:not([open]){display:none!important}.bl-popup::backdrop{background:rgba(0,0,0,.35)}.bl-popup .bl-readerbody{flex:1;max-height:none;padding:16px;gap:14px}.bl-popup .bl-readerbar{padding:12px 16px}.bl-popup .bl-readername{font-size:14px}.bl-thread-message{background:var(--bl-bg);border:1px solid var(--bl-line);border-radius:9px;padding:12px;flex:0 0 auto}.bl-thread-message .bl-readertext{margin-top:8px}.bl-thread-message .bl-messagehead{flex-wrap:nowrap}.bl-host.bl-action-dialog{width:min(420px,calc(100vw - 32px));height:auto;max-height:calc(100dvh - 40px)}.bl-danger{background:var(--lumiverse-error,#b34356);border-color:var(--lumiverse-error,#b34356);color:white!important}
+@media(max-width:600px){.bl-host.bl-popup{width:calc(100vw - 16px);max-width:calc(100vw - 16px);height:calc(100dvh - 24px);max-height:calc(100dvh - 24px)}.bl-host.bl-action-dialog{height:auto}.bl-popup .bl-readerbody{padding:12px}.bl-thread-message{padding:10px}}
 @media(prefers-reduced-motion:reduce){.bl-host *{scroll-behavior:auto!important}}
 `;
 
@@ -140,6 +188,8 @@ var icons = {
   right: "M9 6l6 6-6 6",
   left: "M15 6l-6 6 6 6",
   close: "M6 6l12 12|M6 18L18 6",
+  trash: "M3 6h18|M8 6V3h8v3|M5 6l1 15h12l1-15|M10 10v7|M14 10v7",
+  detach: "M5 3v5a4 4 0 0 0 4 4h6|M12 8l4 4-4 4|M19 3v18",
   pencil: "M4 16l11-11 4 4-11 11-5 1z|M13 7l4 4",
   compact: "M4 5h16|M4 12h16|M4 19h16",
   locate: "M12 3v3|M12 18v3|M3 12h3|M18 12h3|M7 7h10v10H7z",
@@ -226,16 +276,18 @@ function createBranchLibrary(parent, adapter) {
   all.setAttribute("aria-label", "Show all branches");
   all.title = "Show every branch, including nested branches";
   toolbar.append(count, all, current, focus, compact, collapse);
-  const main = element("div", "bl-main"), browser = element("div", "bl-browser"), grid = element("div", "bl-grid"), reader = element("aside", "bl-reader");
-  reader.setAttribute("aria-label", "Message preview");
+  const main = element("div", "bl-main"), browser = element("div", "bl-browser"), grid = element("div", "bl-grid"), reader = element("dialog", "bl-host bl-popup");
+  reader.setAttribute("aria-label", "Chat reader");
   reader.hidden = true;
+  document.body.append(reader);
   browser.append(grid);
-  main.append(browser, reader);
+  main.append(browser);
   host.append(head, toolbar, status, main);
   const store = layoutStore();
   let prefs = cleanPrefs(null), ready = false, disposed = false, writeQueue = Promise.resolve(), saveError = "", saving = 0;
-  let activeRoot = null, rootId = "", characterId = "", selectedId = "", messagePosition = -1, selectedSwipe = null, limit = 120, previewToken = 0, loadError = "";
+  let activeRoot = null, rootId = "", characterId = "", selectedId = "", messagePosition = -1, limit = 120, previewToken = 0, loadError = "";
   let latestRoots = [], lastActive = null, storyOverride = false, renaming = null;
+  let popupRequested = false, readerMode = "thread", threadStart = 0, threadScroll = 0, threadToBottom = true, threadAnchor = null, actionDialog = null, actionBusy = false;
   const textCache = new Map;
   function notify() {
     if (disposed)
@@ -263,7 +315,7 @@ function createBranchLibrary(parent, adapter) {
       return;
     prefs = value;
     ready = true;
-    if (characterId && prefs.stories[characterId]) {
+    if (!prefs.allChats && characterId && prefs.stories[characterId]) {
       rootId = prefs.stories[characterId];
       storyOverride = true;
     }
@@ -276,6 +328,7 @@ function createBranchLibrary(parent, adapter) {
   });
   story.addEventListener("change", () => {
     rootId = story.value;
+    prefs.allChats = rootId === "*";
     storyOverride = true;
     selectedId = rootId;
     messagePosition = -1;
@@ -290,13 +343,17 @@ function createBranchLibrary(parent, adapter) {
   function selection() {
     if (!activeRoot)
       return null;
-    return indexTree(activeRoot).nodes.get(selectedId) || activeRoot;
+    return indexTree(activeRoot).nodes.get(selectedId) || adapter.getRoots()[0] || null;
   }
   function select(node) {
     selectedId = node.chatId;
     messagePosition = -1;
-    selectedSwipe = null;
     renaming = null;
+    popupRequested = true;
+    readerMode = "thread";
+    threadStart = Math.max(0, node.messages.length - 40);
+    threadScroll = 0;
+    threadToBottom = true;
     prefs.previewOpen = true;
     save();
     render();
@@ -306,17 +363,20 @@ function createBranchLibrary(parent, adapter) {
     const tree = roots.find((r) => indexTree(r).nodes.has(active || ""));
     if (!tree)
       return;
-    rootId = tree.chatId;
-    activeRoot = tree;
+    rootId = "*";
+    prefs.allChats = true;
+    activeRoot = forestRoot(roots);
     selectedId = active || tree.chatId;
     storyOverride = true;
-    if (characterId)
-      prefs.stories[characterId] = rootId;
-    const path = ancestorPath(indexTree(tree), selectedId);
+    const path = ancestorPath(indexTree(activeRoot), selectedId);
     for (const id of path)
       prefs.expanded[id] = true;
-    limit = Math.max(120, visibleBranches(tree, prefs, active).rows.findIndex((n) => n.chatId === selectedId) + 1);
+    limit = Math.max(120, visibleBranches(activeRoot, prefs, active).rows.findIndex((n) => n.chatId === selectedId) + 1);
     messagePosition = -1;
+    popupRequested = true;
+    readerMode = "thread";
+    threadStart = Math.max(0, (selection()?.messages.length || 0) - 40);
+    threadToBottom = true;
     prefs.previewOpen = true;
     save();
     render();
@@ -368,6 +428,8 @@ function createBranchLibrary(parent, adapter) {
     const roots = adapter.getRoots(), active = adapter.getActiveChat(), character = adapter.getCharacter() || "";
     const characterChanged = character !== characterId;
     if (characterChanged) {
+      closeReader();
+      closeAction();
       characterId = character;
       rootId = ready ? prefs.stories[character] || "" : "";
       selectedId = "";
@@ -393,20 +455,29 @@ function createBranchLibrary(parent, adapter) {
       count.textContent = "";
       return;
     }
-    if (!storyOverride) {
+    if (prefs.allChats)
+      rootId = "*";
+    if (!prefs.allChats && !storyOverride) {
       const matching = roots.find((r) => indexTree(r).nodes.has(active || ""));
       rootId = matching?.chatId || prefs.stories[character] || rootId;
     }
-    activeRoot = roots.find((r) => r.chatId === rootId) || roots[0];
-    rootId = activeRoot.chatId;
-    const { rows, index } = visibleBranches(activeRoot, prefs, active);
+    const complete = indexTree(forestRoot(roots));
+    activeRoot = rootId === "*" ? forestRoot(roots) : complete.nodes.get(rootId) || roots[0];
+    if (rootId !== "*")
+      rootId = activeRoot.chatId;
+    const visible = visibleBranches(activeRoot, prefs, active), index = visible.index, rows = visible.rows.filter((n) => n.chatId !== "__bl_all_chats__");
     if (!index.nodes.has(selectedId)) {
-      selectedId = index.nodes.has(active || "") ? active : rootId;
+      selectedId = index.nodes.has(active || "") ? active : roots[0].chatId;
       messagePosition = -1;
     }
     story.replaceChildren();
-    for (const r of roots) {
-      const option = element("option", "", r.chatName || "Untitled chat");
+    const every = element("option", "", "All chats");
+    every.value = "*";
+    story.append(every);
+    for (const r of complete.nodes.values()) {
+      if (r.chatId === "__bl_all_chats__")
+        continue;
+      const option = element("option", "", (r.parentId ? "↳ " : "") + (r.chatName || "Untitled chat"));
       option.value = r.chatId;
       story.append(option);
     }
@@ -416,7 +487,7 @@ function createBranchLibrary(parent, adapter) {
     focus.setAttribute("aria-pressed", String(!prefs.allBranches && prefs.focus));
     all.setAttribute("aria-pressed", String(prefs.allBranches));
     current.disabled = !roots.some((r) => indexTree(r).nodes.has(active || ""));
-    count.textContent = `${index.nodes.size - 1} ${index.nodes.size === 2 ? "branch" : "branches"}`;
+    count.textContent = rootId === "*" ? `${index.nodes.size - 1} chats` : `${index.nodes.size - 1} ${index.nodes.size === 2 ? "branch" : "branches"}`;
     const scroll = browser.scrollTop;
     grid.replaceChildren();
     for (const node of rows.slice(0, limit)) {
@@ -429,9 +500,9 @@ function createBranchLibrary(parent, adapter) {
       pick.replaceChildren();
       pick.setAttribute("aria-pressed", String(selectedId === node.chatId));
       const parentId = index.parents.get(node.chatId), parentNode = parentId ? index.nodes.get(parentId) : null;
-      pick.append(element("span", "bl-tag", node.chatId === active ? "● Current chat" : node.chatId === rootId ? "Original chat" : "Branch"));
+      pick.append(element("span", "bl-tag", node.chatId === active ? "● Current chat" : !node.parentId || parentNode?.chatId === "__bl_all_chats__" ? "Original chat" : "Branch"));
       pick.append(element("span", "bl-name", node.chatName || "Untitled chat"));
-      if (parentNode) {
+      if (parentNode && parentNode.chatId !== "__bl_all_chats__") {
         const parentLabel = element("span", "bl-parent", "↳ " + parentNode.chatName);
         parentLabel.title = "Branched from " + parentNode.chatName;
         pick.append(parentLabel);
@@ -458,12 +529,22 @@ function createBranchLibrary(parent, adapter) {
         foot.append(toggle);
       } else
         foot.append(element("span", "bl-muted", "No further branches"));
+      const cardActions = element("span", "bl-card-actions");
       const edit = button("Rename " + node.chatName, () => {
         renaming = node.chatId;
         render();
       }, "pencil", true);
       edit.className = "bl-edit";
-      foot.append(edit);
+      cardActions.append(edit);
+      if (node.parentId && parentNode?.chatId !== "__bl_all_chats__") {
+        const detach = button("Make standalone " + node.chatName, () => confirmAction(node, "standalone"), "detach", true);
+        detach.className = "bl-edit";
+        cardActions.append(detach);
+      }
+      const remove = button("Delete " + node.chatName, () => confirmAction(node, "delete"), "trash", true);
+      remove.className = "bl-edit bl-delete";
+      cardActions.append(remove);
+      foot.append(cardActions);
       card.append(foot);
       if (renaming === node.chatId)
         renameForm(node, card);
@@ -482,31 +563,208 @@ function createBranchLibrary(parent, adapter) {
     renderReader();
     notify();
   }
+  function forestRoot(roots) {
+    return { chatId: "__bl_all_chats__", chatName: "All chats", parentId: null, forkAtIndex: null, branchPath: null, messages: [], children: roots };
+  }
+  function closeReader() {
+    popupRequested = false;
+    previewToken++;
+    prefs.previewOpen = false;
+    if (reader.open)
+      reader.close();
+    reader.hidden = true;
+  }
+  reader.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    closeReader();
+  });
+  reader.addEventListener("click", (event) => {
+    if (event.target === reader) {
+      const r = reader.getBoundingClientRect();
+      if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom)
+        closeReader();
+    }
+  });
+  function closeAction() {
+    if (actionDialog?.open)
+      actionDialog.close();
+    actionDialog?.remove();
+    actionDialog = null;
+  }
+  function confirmAction(node, kind) {
+    closeAction();
+    actionDialog = element("dialog", "bl-host bl-popup bl-action-dialog");
+    const dialog = actionDialog;
+    dialog.setAttribute("aria-label", kind === "delete" ? "Delete chat" : "Make standalone chat");
+    const body = element("div", "bl-readerbody"), heading = element("strong", "", kind === "delete" ? "Delete this chat?" : "Make this a parent chat?");
+    body.append(heading, element("p", "bl-readertext", node.chatName), element("p", "bl-muted", kind === "delete" ? "This deletes this chat and its messages. Other chats and existing branches are kept." : "This chat keeps its messages and becomes a separate parent chat. Its own branches stay with it."));
+    const error = element("p", "bl-status");
+    error.setAttribute("role", "alert");
+    const actions = element("div", "bl-nav");
+    const cancel = button("Cancel", () => closeAction()), confirm = button(kind === "delete" ? "Delete chat" : "Make standalone", () => {
+      if (actionBusy)
+        return;
+      actionBusy = true;
+      confirm.disabled = true;
+      cancel.disabled = true;
+      error.textContent = "";
+      (kind === "delete" ? adapter.remove(node) : adapter.standalone(node)).then(() => {
+        if (disposed)
+          return;
+        if (selectedId === node.chatId)
+          closeReader();
+        closeAction();
+        rootId = "*";
+        prefs.allChats = true;
+        storyOverride = true;
+        save();
+        render();
+      }).catch((e) => {
+        if (disposed)
+          return;
+        error.textContent = String(e.message || e);
+        error.dataset.error = "true";
+        confirm.disabled = false;
+        cancel.disabled = false;
+      }).finally(() => {
+        actionBusy = false;
+      });
+    });
+    confirm.classList.add(kind === "delete" ? "bl-danger" : "bl-primary");
+    actions.append(cancel, confirm);
+    body.append(error, actions);
+    dialog.append(body);
+    document.body.append(dialog);
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      if (!actionBusy)
+        closeAction();
+    });
+    dialog.showModal();
+    cancel.focus();
+  }
+  function renderThread(node, body, token) {
+    const count = element("div", "bl-nav");
+    count.append(element("span", "bl-muted", node.messages.length + " messages"), button("Latest message", () => {
+      body.scrollTop = body.scrollHeight;
+    }));
+    body.append(count);
+    if (!node.messages.length) {
+      body.append(element("p", "bl-muted", "This chat has no messages yet."));
+      return;
+    }
+    const start = threadStart, end = node.messages.length;
+    if (start > 0)
+      body.append(button("Load earlier messages", () => {
+        threadScroll = body.scrollTop;
+        threadAnchor = node.messages[start]?.id || null;
+        threadStart = Math.max(0, start - 40);
+        threadToBottom = false;
+        renderReader();
+      }));
+    const messageElements = new Map;
+    for (let i = start;i < end; i++) {
+      const msg = node.messages[i], row = element("article", "bl-thread-message");
+      row.dataset.messageId = msg.id;
+      const header = element("div", "bl-messagehead");
+      header.append(element("strong", "bl-role", msg.role === "assistant" ? "Character" : msg.role === "user" ? "You" : "System"), element("span", "bl-muted", "#" + (i + 1)));
+      const actions = button("Actions for message " + (i + 1), () => {
+        threadScroll = body.scrollTop;
+        messagePosition = i;
+        readerMode = "message";
+        renderReader();
+      }, "right", true);
+      header.append(element("span", "bl-spacer"), actions);
+      const cached = textCache.get(node.chatId + ":" + msg.id), text = element("p", "bl-readertext", cached?.content ?? msg.preview ?? "");
+      row.append(header, text);
+      body.append(row);
+      messageElements.set(msg.id, text);
+    }
+    body.addEventListener("scroll", () => {
+      threadScroll = body.scrollTop;
+      threadToBottom = body.scrollHeight - body.clientHeight - body.scrollTop < 24;
+    });
+    const page = node.messages.slice(start, Math.min(start + 40, end));
+    const needs = page.some((m) => m.truncated && !textCache.has(node.chatId + ":" + m.id));
+    if (needs) {
+      const loading = element("span", "bl-muted", "Loading full messages…");
+      count.append(loading);
+      adapter.messages(node.chatId, start, 40).then((messages) => {
+        if (disposed)
+          return;
+        for (const message of messages)
+          textCache.set(node.chatId + ":" + message.id, { content: message.content });
+        if (token !== previewToken)
+          return;
+        const anchor = [...body.querySelectorAll(".bl-thread-message")].find((e) => e.getBoundingClientRect().bottom > body.getBoundingClientRect().top), oldTop = anchor?.getBoundingClientRect().top;
+        loading.remove();
+        for (const message of messages) {
+          const el = messageElements.get(message.id);
+          if (el)
+            el.textContent = message.content;
+        }
+        if (threadToBottom)
+          body.scrollTop = body.scrollHeight;
+        else if (anchor && oldTop != null)
+          body.scrollTop += anchor.getBoundingClientRect().top - oldTop;
+      }).catch((e) => {
+        if (token === previewToken)
+          loading.textContent = "Could not load full messages: " + String(e.message || e);
+      });
+    }
+    queueMicrotask(() => {
+      if (token === previewToken) {
+        if (threadAnchor) {
+          const row = [...body.querySelectorAll(".bl-thread-message")].find((e) => e.dataset.messageId === threadAnchor);
+          if (row)
+            body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top;
+          threadAnchor = null;
+        } else
+          body.scrollTop = threadToBottom ? body.scrollHeight : threadScroll;
+      }
+    });
+  }
   function renderReader() {
     const node = selection();
+    const previous = reader.querySelector(".bl-readerbody");
+    if (reader.open && readerMode === "thread" && previous?.dataset.mode === "thread" && previous.dataset.chatId === node?.chatId) {
+      threadScroll = previous.scrollTop;
+      threadToBottom = previous.scrollHeight - previous.clientHeight - previous.scrollTop < 24;
+    }
     previewToken++;
     const token = previewToken;
-    reader.hidden = !prefs.previewOpen || !node;
-    if (reader.hidden || !node)
+    reader.hidden = !popupRequested || !node;
+    if (reader.hidden || !node) {
+      if (reader.open)
+        reader.close();
       return;
+    }
+    if (!reader.open)
+      reader.showModal();
     reader.replaceChildren();
     const bar = element("div", "bl-readerbar"), name = element("span", "bl-readername", node.chatName);
     name.title = node.chatName;
-    bar.append(name, button("Close preview", () => {
-      prefs.previewOpen = false;
-      previewToken++;
-      save();
-      renderReader();
-    }, "close", true));
+    bar.append(name, button("Close reader", () => closeReader(), "close", true));
     reader.append(bar);
     const body = element("div", "bl-readerbody");
     reader.append(body);
+    if (readerMode === "thread") {
+      body.dataset.mode = "thread";
+      body.dataset.chatId = node.chatId;
+      renderThread(node, body, token);
+      return;
+    }
+    body.append(button("Back to conversation", () => {
+      readerMode = "thread";
+      threadToBottom = false;
+      renderReader();
+    }, "left"));
     if (!node.messages.length) {
       body.append(element("p", "bl-muted", "This chat has no messages yet."), button("Open chat", () => adapter.openChat(node.chatId)));
       return;
     }
     messagePosition = messagePosition < 0 ? node.messages.length - 1 : Math.max(0, Math.min(node.messages.length - 1, messagePosition));
-    const msg = node.messages[messagePosition], swipe = selectedSwipe ?? msg.swipeId ?? 0, cacheKey = node.chatId + ":" + msg.id;
+    const msg = node.messages[messagePosition], swipe = msg.swipeId ?? 0, cacheKey = node.chatId + ":" + msg.id;
     const nav = element("div", "bl-nav"), prev = button("Previous message", () => step(-1), "left", true), next = button("Next message", () => step(1), "right", true);
     prev.disabled = messagePosition === 0;
     next.disabled = messagePosition === node.messages.length - 1;
@@ -523,7 +781,6 @@ function createBranchLibrary(parent, adapter) {
         return;
       }
       messagePosition = number - 1;
-      selectedSwipe = null;
       renderReader();
     });
     nav.append(prev, next, position, element("span", "bl-muted", "/ " + node.messages.length));
@@ -561,55 +818,25 @@ function createBranchLibrary(parent, adapter) {
           loading.textContent = "Could not load the full message. Select it again to retry.";
       });
     }
-    if (msg.swipeCount > 1) {
-      const swipes = element("select", "bl-swipe");
-      swipes.setAttribute("aria-label", "Message swipe");
-      for (let i = 0;i < msg.swipeCount; i++) {
-        const o = element("option", "", `Swipe ${i + 1} of ${msg.swipeCount}${i === (msg.swipeId ?? 0) ? " · chat selection" : ""}`);
-        o.value = String(i);
-        swipes.append(o);
-      }
-      swipes.value = String(swipe);
-      swipes.addEventListener("change", () => {
-        selectedSwipe = Number(swipes.value);
-        renderReader();
-      });
-      body.append(swipes);
-    }
-    const links = msg.swipeBranches?.[swipe] || [];
-    if (links.length) {
-      const group = element("div", "bl-links");
-      group.append(element("span", "bl-muted", "Continues in:"));
-      for (const b of links)
-        group.append(button(b.name, () => adapter.openChat(b.chatId)));
-      body.append(group);
-    }
     const actions = element("div", "bl-nav"), go = button("Go to message", () => {
       adapter.navigate(node, msg);
     });
     go.classList.add("bl-primary");
     actions.append(go);
-    actions.append(button("Copy message", () => adapter.copy(copy, node, msg, selectedSwipe), "copy", true));
+    actions.append(button("Copy message", () => adapter.copy(copy, node, msg, null), "copy", true));
     const copy = actions.lastElementChild;
     const fork = button("Branch from this message", () => confirmBranch(), "branch", true);
     actions.append(fork);
-    if (msg.index === 0 && msg.role === "assistant")
-      actions.append(button("Greetings", () => adapter.greetings(greetings, node, msg)));
-    const greetings = actions.lastElementChild;
     body.append(actions);
-    const explanation = element("span", "bl-muted", "Selecting a swipe previews it here. The current chat is unchanged.");
-    if (msg.swipeCount > 1)
-      body.append(explanation);
     function step(delta) {
       messagePosition = Math.max(0, Math.min(node.messages.length - 1, messagePosition + delta));
-      selectedSwipe = null;
       renderReader();
     }
     function confirmBranch() {
       if (body.querySelector(".bl-confirm"))
         return;
       const confirm = element("div", "bl-confirm");
-      confirm.append(element("span", "", `Create a new branch from message ${messagePosition + 1}${msg.swipeCount > 1 ? " · swipe " + (swipe + 1) : ""}?`));
+      confirm.append(element("span", "", `Create a new branch from message ${messagePosition + 1}?`));
       const create = button("Create branch", () => {
         if (create.disabled)
           return;
@@ -643,6 +870,7 @@ function createBranchLibrary(parent, adapter) {
       expandButton.setAttribute("aria-label", expandButton.title);
     },
     showState(message) {
+      closeReader();
       grid.replaceChildren(element("div", "bl-empty", message));
       reader.hidden = true;
       count.textContent = "";
@@ -652,6 +880,9 @@ function createBranchLibrary(parent, adapter) {
     destroy() {
       disposed = true;
       previewToken++;
+      closeReader();
+      closeAction();
+      reader.remove();
       host.remove();
       if (typeof styleCleanup === "function")
         styleCleanup();
@@ -1056,7 +1287,7 @@ function setup(ctx) {
     library.setFullscreen(true);
   }
   const onLibraryEscape = (event) => {
-    if (event.key === "Escape" && libraryOverlay)
+    if (event.key === "Escape" && libraryOverlay && !document.querySelector(".bl-popup[open]"))
       closeLibraryFullscreen();
   };
   window.addEventListener("keydown", onLibraryEscape);
@@ -1085,7 +1316,27 @@ function setup(ctx) {
       await hostApi("PUT", "/chats/" + encodeURIComponent(node.chatId), { name });
       updateNodeName(roots, node.chatId, name);
     },
-    greetings: (anchor, node, msg) => showGreetingTooltip(anchor, node, msg),
+    messages: async (chatId, offset, limit) => {
+      const page = await hostApi("GET", "/chats/" + encodeURIComponent(chatId) + "/messages?limit=" + limit + "&offset=" + offset);
+      if (!Array.isArray(page?.data))
+        throw new Error("Lumiverse did not return messages");
+      return page.data.map((m) => ({ id: m.id, content: typeof m.content === "string" ? m.content : "" }));
+    },
+    remove: async (node) => {
+      const character = currentCharacterId;
+      await mutateChat(hostApi, node.chatId, character, "delete");
+      ++treeReqSeq;
+      roots = changeForest(roots, node.chatId, "delete");
+      if (activeChatId === node.chatId) {
+        activeChatId = null;
+        await ctx.host?.surfaces?.invoke({ kind: "route", id: "/" }, {});
+      }
+    },
+    standalone: async (node) => {
+      await mutateChat(hostApi, node.chatId, currentCharacterId, "standalone");
+      ++treeReqSeq;
+      roots = changeForest(roots, node.chatId, "standalone");
+    },
     reload: () => reloadBtn.click(),
     fullscreen: () => toggleLibraryFullscreen(),
     addStyle: (css) => ctx.dom.addStyle(css)
