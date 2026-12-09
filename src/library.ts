@@ -22,6 +22,7 @@ const icons:Record<string,string>={
   down:'M6 9l6 6 6-6',right:'M9 6l6 6-6 6',left:'M15 6l-6 6 6 6',close:'M6 6l12 12|M6 18L18 6',
   select:'M3 6l2 2 4-4|M11 6h10|M3 14l2 2 4-4|M11 14h10|M11 21h10',
   move:'M3 7h7l2 2h9v11H3z|M14 3h7v7|M21 3l-8 8',
+  latest:'M12 3v12|M7 10l5 5 5-5|M5 21h14',
   trash:'M3 6h18|M8 6V3h8v3|M5 6l1 15h12l1-15|M10 10v7|M14 10v7',detach:'M5 3v5a4 4 0 0 0 4 4h6|M12 8l4 4-4 4|M19 3v18',
   pencil:'M4 16l11-11 4 4-11 11-5 1z|M13 7l4 4',compact:'M4 5h16|M4 12h16|M4 19h16',
   locate:'M12 3v3|M12 18v3|M3 12h3|M18 12h3|M7 7h10v10H7z',
@@ -113,6 +114,7 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
       if(children){const open=prefs.allBranches||(prefs.expanded[node.chatId]??node.chatId===rootId);const toggle=button(`${descendantCount} ${descendantCount===1?'branch':'branches'}`,()=>{prefs=toggleBranch(prefs,activeRoot!,node.chatId);limit=120;save();render()},open?'down':'right');toggle.className='bl-disclose';toggle.setAttribute('aria-label',(open?'Collapse':'Expand')+' branches of '+node.chatName);toggle.setAttribute('aria-expanded',String(open));foot.append(toggle)}
       else foot.append(element('span','bl-muted','No further branches'))
       const cardActions=element('span','bl-card-actions')
+      const jump=button('Go to latest message in '+node.chatName,()=>{const last=node.messages.at(-1);if(last)adapter.navigate(node,last);else adapter.openChat(node.chatId)},'latest',true);jump.className='bl-edit';cardActions.append(jump)
       const edit=button('Rename '+node.chatName,()=>{renaming=node.chatId;render()},'pencil',true);edit.className='bl-edit';cardActions.append(edit)
       const move=button('Move '+node.chatName+' to another parent',()=>moveDialog(node),'move',true);move.className='bl-edit';move.disabled=!moveDestinations(node).length;cardActions.append(move)
       if(node.parentId){const detach=button('Make standalone '+node.chatName,()=>confirmAction(node,'standalone'),'detach',true);detach.className='bl-edit';cardActions.append(detach)}

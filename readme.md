@@ -2,6 +2,10 @@
 
 A compact library of your character’s chat branches, based on [BitHappy’s Tapestry](https://github.com/BitHappy/Tapestry). Runs inside Lumiverse on desktop and mobile.
 
+## v1.6.1
+
+Card action rows have tighter spacing and smaller buttons. The down-to-bottom icon opens that card’s chat at its latest message; empty chats are opened normally.
+
 ## v1.6.0
 
 A branch’s **Make standalone** dialog now also offers **Make this the parent chat**. The same option is available from its Move dialog. Confirming promotes that branch to replace the current parent; the old parent moves under it and all chats retain their messages. The branch’s own children stay with it, and the rest of the old tree keeps its existing structure below the old parent. Unrelated chat trees are unchanged.

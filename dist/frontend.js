@@ -373,6 +373,8 @@ var LIBRARY_CSS = `
 @media(max-width:600px){.ctv-root.bl-library-fullscreen{inset:8px}.bl-head{padding:8px 10px}.bl-toolbar{padding:6px 10px}.bl-browser{padding:10px}.bl-story{max-width:none}.bl-reader{max-height:52%}}
 @media(pointer:coarse){.bl-icon{width:36px;min-height:36px;flex-basis:36px}.bl-disclose{min-height:36px}.bl-edit{width:36px;height:36px}.bl-swipe,.bl-index{font-size:16px!important;min-height:36px}.bl-rename input{font-size:16px}.bl-btn{min-height:36px}}
 .bl-cardfoot{flex-wrap:wrap}.bl-move-label{display:flex;flex-direction:column;gap:5px;font-size:12px}.bl-move-destination{width:100%;max-width:none;flex:none}.bl-card-actions{display:flex;gap:3px;align-items:center;margin-left:auto}.bl-card-actions .bl-delete{color:var(--lumiverse-error,#b34356)}
+.bl-cardfoot{padding:2px 5px;gap:2px}.bl-card-actions{gap:0;flex-shrink:0}.bl-card-actions .bl-edit{width:23px;height:26px;min-height:0;flex:0 0 23px}.bl-cardfoot .bl-muted{font-size:10px}.bl-disclose{min-height:26px;padding:2px 0}
+@media(pointer:coarse){.bl-card-actions .bl-edit{width:28px;height:30px;flex-basis:28px}.bl-disclose{min-height:30px}}
 .bl-host.bl-popup{width:min(840px,calc(100vw - 32px));height:min(820px,calc(100dvh - 40px));max-width:calc(100vw - 32px);max-height:calc(100dvh - 40px);margin:auto;padding:0;border:1px solid var(--bl-line);border-radius:12px;box-shadow:0 18px 60px rgba(0,0,0,.22);overflow:hidden;container-type:normal}
 .bl-popup:not([open]){display:none!important}.bl-popup::backdrop{background:rgba(0,0,0,.35)}.bl-popup .bl-readerbody{flex:1;max-height:none;padding:16px;gap:14px}.bl-popup .bl-readerbar{padding:12px 16px}.bl-popup .bl-readername{font-size:14px}.bl-thread-message{background:var(--bl-bg);border:1px solid var(--bl-line);border-radius:9px;padding:12px;flex:0 0 auto}.bl-thread-message .bl-readertext{margin-top:8px}.bl-thread-message .bl-messagehead{flex-wrap:nowrap}.bl-host.bl-action-dialog{width:min(420px,calc(100vw - 32px));height:auto;max-height:calc(100dvh - 40px)}.bl-danger{background:var(--lumiverse-error,#b34356);border-color:var(--lumiverse-error,#b34356);color:white!important}
 @media(max-width:600px){.bl-host.bl-popup{width:calc(100vw - 16px);max-width:calc(100vw - 16px);height:calc(100dvh - 24px);max-height:calc(100dvh - 24px)}.bl-host.bl-action-dialog{height:auto}.bl-popup .bl-readerbody{padding:12px}.bl-thread-message{padding:10px}}
@@ -389,6 +391,7 @@ var icons = {
   close: "M6 6l12 12|M6 18L18 6",
   select: "M3 6l2 2 4-4|M11 6h10|M3 14l2 2 4-4|M11 14h10|M11 21h10",
   move: "M3 7h7l2 2h9v11H3z|M14 3h7v7|M21 3l-8 8",
+  latest: "M12 3v12|M7 10l5 5 5-5|M5 21h14",
   trash: "M3 6h18|M8 6V3h8v3|M5 6l1 15h12l1-15|M10 10v7|M14 10v7",
   detach: "M5 3v5a4 4 0 0 0 4 4h6|M12 8l4 4-4 4|M19 3v18",
   pencil: "M4 16l11-11 4 4-11 11-5 1z|M13 7l4 4",
@@ -725,6 +728,15 @@ function createBranchLibrary(parent, adapter) {
       } else
         foot.append(element("span", "bl-muted", "No further branches"));
       const cardActions = element("span", "bl-card-actions");
+      const jump = button("Go to latest message in " + node.chatName, () => {
+        const last = node.messages.at(-1);
+        if (last)
+          adapter.navigate(node, last);
+        else
+          adapter.openChat(node.chatId);
+      }, "latest", true);
+      jump.className = "bl-edit";
+      cardActions.append(jump);
       const edit = button("Rename " + node.chatName, () => {
         renaming = node.chatId;
         render();

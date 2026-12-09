@@ -40,6 +40,10 @@ const server=http.createServer(async(req,res)=>{let data='';for await(const chun
  assert.equal(await page.locator('.bl-excerpt').count(),120,'every compact card includes the last message');
  assert.ok(await page.locator('.bl-excerpt').first().isVisible(),'compact mode does not hide latest message');
  assert.match(await page.locator('.bl-excerpt').first().textContent(),/Character: Capped message/);
+ const jump=page.getByRole('button',{name:'Go to latest message in Branch 0',exact:true});
+ assert.ok((await jump.boundingBox()).width<=28,'card actions stay compact on desktop and touch');
+ await jump.click();assert.equal(await page.evaluate(()=>window.routes.at(-1).params.chatId),'branch-0','latest-message shortcut opens the chosen chat');
+ assert.equal(await page.getByRole('dialog',{name:'Chat reader'}).isVisible(),false,'shortcut bypasses the reader popup');
  await page.getByRole('button',{name:'Show 120 more · 121 remaining'}).click();assert.equal(await page.locator('.bl-branch').count(),240,'large libraries page incrementally');
  await page.getByRole('button',{name:'Show 1 more · 1 remaining'}).click();assert.equal(await page.locator('.bl-branch').count(),241,'all descendants in the selected parent can be seen');
  assert.deepEqual(await page.getByRole('combobox',{name:'Story',exact:true}).locator('option').evaluateAll(options=>options.map(o=>o.value)),['original','separate'],'dropdown contains only parent/standalone chats, with no All or branch entries');
