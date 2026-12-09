@@ -4,7 +4,7 @@ let layout,renames,branches,reads,deletions,detaches,failDelete;
 const messages=id=>Array.from({length:12},(_,index)=>({id:id+'-m'+index,index,role:index%2?'assistant':'user',preview:index===11?'Capped message…':'Message '+index+' <b>literal text</b>',timestamp:1730000000+index,swipeCount:index===11?2:1,swipeId:0,...(index===11?{truncated:true,swipes:['Capped message…','Alternate capped…']}:{} )}));
 const node=(chatId,chatName,children=[],parentId=null,forkAtIndex=null)=>({chatId,chatName,children,parentId,forkAtIndex,branchPath:parentId?'2':null,messages:messages(chatId)});
 function fixture(){return[node('original','The quiet things',Array.from({length:120},(_,i)=>node('branch-'+i,'Branch '+i,[node('child-'+i,'Stay a little longer '+i,[],'branch-'+i,8)],'original',5))),node('separate','A different beginning')]}
-const html=`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{--lumiverse-bg:#fffafd;--lumiverse-bg-elevated:#fff;--lumiverse-border:#ead5df;--lumiverse-text:#533345;--lumiverse-text-dim:#8b6d7d;--lumiverse-fill-subtle:#f9edf3;--lumiverse-primary:#b75b85}*{box-sizing:border-box}html,body{height:100%}body{margin:0;font:13px system-ui}#tab{height:100dvh}</style><link rel="stylesheet" href="/theme.css"><div id="tab"></div><script type="module">
+const html=`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{--lumiverse-bg:#fffafd;--lumiverse-bg-elevated:#fff;--lumiverse-border:#ead5df;--lumiverse-text:#533345;--lumiverse-text-dim:#8b6d7d;--lumiverse-fill-subtle:#f9edf3;--lumiverse-primary:#b75b85}*{box-sizing:border-box}html,body{height:100%}body{margin:0;font:13px system-ui}#panel{height:100dvh;padding:12px;background:white}.\_panelContent_fixture{height:100%}#tab{height:100%}</style><link rel="stylesheet" href="/theme.css"><div id="panel" class="_panelContent_fixture"><div style="width:100%;height:100%"><div id="tab"></div></div></div><script type="module">
 import{setup}from'/frontend.js';window.events=new Map();window.routes=[];window.copied='';window.failLayout=false;window.tree=[];window.active='child-4';window.character='character-one';
 Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text}},configurable:true});
 let backend,activate;
@@ -19,6 +19,7 @@ const server=http.createServer(async(req,res)=>{let data='';for await(const chun
  if(url.pathname.startsWith('/api/v1/settings/')){if(req.method==='PUT')layout=JSON.parse(data).value;else reads++;if(!layout){res.statusCode=404;return json({error:'Missing'})}return json({value:layout})}
  if(url.pathname.endsWith('/branch')){branches.push(JSON.parse(data));return json({id:'created-'+branches.length})}
  if(url.pathname.endsWith('/messages')){const id=url.pathname.split('/')[4];if(id.startsWith('created-'))return json({data:[{id:'new-message'}]});const offset=Number(url.searchParams.get('offset')||0),limit=Number(url.searchParams.get('limit')||40);return json({data:messages(id).slice(offset,offset+limit).map(m=>({...m,content:m.index===11?'Full message: he waited at the door and asked for the truth.':m.preview}))})}
+ if(url.pathname.startsWith('/api/v1/chats/character-chats/'))return json([{id:'child-4',character_id:'character-one',updated_at:2100000000},{id:'branch-10',character_id:'character-one',updated_at:2000000000},{id:'original',character_id:'character-one',updated_at:1700000000},{id:'foreign',character_id:'other-character',updated_at:2200000000}]);
  if(url.pathname.startsWith('/api/v1/chats/')&&req.method==='GET')return json({id:url.pathname.split('/')[4],character_id:'character-one',metadata:{branched_from:'original',branch_at_message:'fork'}});
  if(url.pathname.endsWith('/metadata')&&req.method==='PATCH'){const id=url.pathname.split('/')[4];detaches.push({id,body:JSON.parse(data)});return json({id,metadata:JSON.parse(data)})}
  if(url.pathname.startsWith('/api/v1/chats/')&&req.method==='DELETE'){if(failDelete){res.statusCode=500;return json({error:'Failed'})}deletions.push(url.pathname.split('/')[4]);return json({success:true})}
@@ -29,19 +30,18 @@ const server=http.createServer(async(req,res)=>{let data='';for await(const chun
 (async()=>{await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});try{for(const width of [390,1100]){
  layout=undefined;renames=[];branches=[];reads=0;deletions=[];detaches=[];failDelete=false;const page=await browser.newPage({viewport:{width,height:900},isMobile:width===390,hasTouch:width===390});const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:'+server.address().port);
  await page.locator('.bl-branch').first().waitFor();await page.waitForFunction(()=>document.querySelectorAll('.bl-branch').length===120);
+ const edge=await page.locator('.bl-head').evaluate(e=>{const p=document.querySelector('#panel').getBoundingClientRect(),r=e.getBoundingClientRect();return{left:r.left-p.left,top:r.top-p.top,width:r.width-p.width}});assert.deepEqual(edge,{left:0,top:0,width:0},'header is flush with the panel, without the outer white frame');
  assert.equal(await page.locator('.bl-host').first().getAttribute('data-compact'),'true');assert.equal(await page.getByRole('dialog',{name:'Chat reader'}).isVisible(),false);assert.equal(await page.locator('.ctv-header').isVisible(),false);
  assert.ok(await page.locator('.bl-grid [data-chat-id^="child-"]').count()>0,'nested branches are included by default');
  assert.equal(await page.getByRole('button',{name:'Show all branches',exact:true}).getAttribute('aria-pressed'),'true');
  assert.equal(await page.locator('.bl-excerpt').count(),120,'every compact card includes the last message');
  assert.ok(await page.locator('.bl-excerpt').first().isVisible(),'compact mode does not hide latest message');
  assert.match(await page.locator('.bl-excerpt').first().textContent(),/Character: Capped message/);
- await page.getByRole('button',{name:'Show 120 more · 122 remaining'}).click();assert.equal(await page.locator('.bl-branch').count(),240,'large libraries page incrementally');
- await page.getByRole('button',{name:'Show 2 more · 2 remaining'}).click();assert.equal(await page.locator('.bl-branch').count(),242,'all chats, including the unbranched chat, can be seen');
- assert.equal(await page.getByRole('combobox',{name:'Story',exact:true}).locator('option').count(),243,'dropdown lists every chat, not just roots');
- assert.equal(await page.locator('[data-chat-id="separate"]').count(),1,'unbranched chat appears as a card');
- await page.getByRole('button',{name:'Collapse all branches'}).click();assert.equal(await page.locator('.bl-branch').count(),2,'collapse shows the two independent parent chats');
- await page.getByRole('button',{name:'Expand branches of The quiet things',exact:true}).click();
- await page.getByRole('button',{name:'Collapse branches of Branch 0',exact:true}).click();
+ await page.getByRole('button',{name:'Show 120 more · 121 remaining'}).click();assert.equal(await page.locator('.bl-branch').count(),240,'large libraries page incrementally');
+ await page.getByRole('button',{name:'Show 1 more · 1 remaining'}).click();assert.equal(await page.locator('.bl-branch').count(),241,'all descendants in the selected parent can be seen');
+ assert.deepEqual(await page.getByRole('combobox',{name:'Story',exact:true}).locator('option').evaluateAll(options=>options.map(o=>o.value)),['original','separate'],'dropdown contains only parent/standalone chats, with no All or branch entries');
+ await page.getByRole('combobox',{name:'Story',exact:true}).selectOption('separate');await page.locator('[data-chat-id="separate"]').waitFor();assert.equal(await page.locator('.bl-branch').count(),1,'unbranched chat can be selected');await page.getByRole('combobox',{name:'Story',exact:true}).selectOption('original');
+ await page.getByRole('button',{name:'Collapse all branches'}).click();assert.equal(await page.locator('.bl-branch').count(),120,'collapse shows direct branches of the selected parent');
 
  await page.getByRole('button',{name:'Expand branches of Branch 0',exact:true}).click();await page.locator('[data-chat-id="child-0"]').waitFor();
  await page.waitForFunction(()=>!document.querySelector('.bl-status').textContent);
@@ -72,22 +72,25 @@ const server=http.createServer(async(req,res)=>{let data='';for await(const chun
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'no horizontal overflow');
  await page.screenshot({path:path.join(__dirname,'../library-'+width+(process.env.THEME_CSS?'-angel':'')+'.png'),fullPage:true});
  assert.equal(await page.getByRole('button',{name:'Message map',exact:true}).count(),0,'graph button is removed');assert.equal(await page.locator('.ctv-svg:visible').count(),0,'normal branch controls never show the graph');
- await page.getByRole('combobox',{name:'Story',exact:true}).selectOption('branch-119');
- await page.locator('.bl-name',{hasText:/^Branch 119$/}).waitFor();
- assert.equal(await page.locator('[data-chat-id="original"]').count(),0,'picker can select an individual branch instead of only its parent tree');
- await page.getByRole('combobox',{name:'Story',exact:true}).selectOption('*');
+ assert.equal(await page.getByRole('combobox',{name:'Story',exact:true}).locator('option[value="branch-119"]').count(),0,'branches remain cards, not dropdown entries');
  await page.getByRole('button',{name:'Show all branches',exact:true}).click();
  const parentBefore=await page.locator('.bl-branch').count();
  await page.getByRole('button',{name:'Delete Branch 0',exact:true}).click();
  const deletion=page.getByRole('dialog',{name:'Delete chat',exact:true});await deletion.waitFor();assert.equal(deletions.length,0);
  await deletion.getByRole('button',{name:'Cancel',exact:true}).click();assert.equal(deletions.length,0);
  await page.getByRole('button',{name:'Delete Branch 0',exact:true}).click();await deletion.getByRole('button',{name:'Delete chat',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('[data-chat-id="branch-0"]'));
- assert.deepEqual(deletions,['branch-0']);while(await page.locator('.bl-more').count())await page.locator('.bl-more').click();assert.equal(await page.locator('[data-chat-id="child-0"]').count(),1,'deleting parent preserves its existing child');assert.match(await page.locator('[data-chat-id="child-0"] .bl-tag').textContent(),/Original chat/);
+ assert.deepEqual(deletions,['branch-0']);assert.equal(await page.getByRole('combobox',{name:'Story',exact:true}).locator('option[value="child-0"]').count(),1,'orphaned child becomes a standalone chat in the dropdown');await page.getByRole('combobox',{name:'Story',exact:true}).selectOption('child-0');while(await page.locator('.bl-more').count())await page.locator('.bl-more').click();assert.equal(await page.locator('[data-chat-id="child-0"]').count(),1,'deleting parent preserves its existing child');assert.match(await page.locator('[data-chat-id="child-0"] .bl-tag').textContent(),/Original chat/);
+ await page.getByRole('combobox',{name:'Story',exact:true}).selectOption('original');
  await page.getByRole('button',{name:'Make standalone Branch 1',exact:true}).click();const detach=page.getByRole('dialog',{name:'Make standalone chat',exact:true});assert.equal(detaches.length,0);
  await detach.getByRole('button',{name:'Make standalone',exact:true}).click();await page.waitForFunction(()=>document.querySelector('[data-chat-id="branch-1"] .bl-tag')?.textContent==='Original chat');
  assert.equal(detaches.length,1);assert.deepEqual(detaches[0],{id:'branch-1',body:{branched_from:null,branch_at_message:null,tapestry_standalone:true}});assert.equal(await page.locator('[data-chat-id="child-1"]').count(),1);
+ await page.getByRole('combobox',{name:'Story',exact:true}).selectOption('original');
  failDelete=true;await page.getByRole('button',{name:'Delete Branch 2',exact:true}).click();await deletion.getByRole('button',{name:'Delete chat',exact:true}).click();await deletion.locator('[role="alert"]',{hasText:'failed'}).waitFor();assert.equal(await page.locator('[data-chat-id="branch-2"]').count(),1,'failed deletion keeps the card');await deletion.getByRole('button',{name:'Cancel',exact:true}).click();failDelete=false;
  await page.waitForFunction(()=>!document.querySelector('.bl-status').textContent);
+ await page.getByRole('combobox',{name:'Story',exact:true}).selectOption('original');
+ await page.getByRole('button',{name:'Delete A renamed path',exact:true}).click();await page.getByRole('dialog',{name:'Delete chat',exact:true}).getByRole('button',{name:'Delete chat',exact:true}).click();
+ await page.waitForFunction(()=>window.routes.some(r=>r.params.chatId==='branch-10'));
+ assert.equal(await page.evaluate(()=>window.routes.some(r=>r.ref.id==='/')),false,'deleting current chat never routes to homepage');
  // Host refresh in this fixture returns its original tree.
  const saved=structuredClone(layout);await page.evaluate(()=>window.remount());await page.locator('.bl-branch').first().waitFor();assert.deepEqual(layout,saved,'reload never overwrites layout with defaults');
  assert.equal((await page.getByRole('button',{name:'Show all branches'}).getAttribute('aria-pressed')),'true');
@@ -121,5 +124,5 @@ const server=http.createServer(async(req,res)=>{let data='';for await(const chun
  // Character switches cannot keep showing the previous character's roots.
  await page.evaluate(()=>{window.character='character-two';window.active='other-root';window.tree=[{chatId:'other-root',chatName:'Other character story',parentId:null,forkAtIndex:null,branchPath:null,messages:[],children:[]}];window.emit('CHAT_SWITCHED',{chatId:'other-root'})});await page.locator('.bl-name',{hasText:'Other character story'}).waitFor();assert.equal(await page.locator('[data-chat-id="original"]').count(),0);
  await page.evaluate(()=>window.dispose());assert.equal(await page.locator('.bl-host').count(),0);assert.equal(await page.locator('.ctv-tooltip').count(),0);assert.equal(await page.evaluate(()=>[...window.events.values()].reduce((n,s)=>n+s.size,0)),0,'all subscriptions removed on teardown');
- assert.deepEqual(errors,[]);console.log(JSON.stringify({width,latestMessageOnEveryCard:true,allBranches:true,compact:true,pagination:true,expansionPersists:true,focus:true,popupReader:true,allChatsInPicker:true,deleteChat:true,standalone:true,noSwipeControls:true,fullMessage:true,copy:true,branchCreation:true,rename:true,cardsOnly:true,countMatchesExpandedCards:true,fullscreen:true,characterSwitch:true,teardown:true}));await page.close();
+ assert.deepEqual(errors,[]);console.log(JSON.stringify({width,latestMessageOnEveryCard:true,allBranches:true,compact:true,pagination:true,expansionPersists:true,focus:true,popupReader:true,parentChatsOnlyInPicker:true,flushPanelEdges:true,recentChatAfterDelete:true,deleteChat:true,standalone:true,noSwipeControls:true,fullMessage:true,copy:true,branchCreation:true,rename:true,cardsOnly:true,countMatchesExpandedCards:true,fullscreen:true,characterSwitch:true,teardown:true}));await page.close();
  }}finally{await browser.close();server.close()}})().catch(error=>{console.error(error);process.exitCode=1;server.close()});

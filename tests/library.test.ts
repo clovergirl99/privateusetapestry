@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test'
-import {cleanPrefs,indexTree,ancestorPath,visibleBranches,toggleBranch,layoutStore,latestMessage,type LibraryNode} from '../src/library-model'
+import {cleanPrefs,parentChat,indexTree,ancestorPath,visibleBranches,toggleBranch,layoutStore,latestMessage,type LibraryNode} from '../src/library-model'
 const node=(id:string,children:LibraryNode[]=[]):LibraryNode=>({chatId:id,chatName:id,parentId:null,forkAtIndex:null,branchPath:null,messages:[],children})
 test('default includes every nested branch',()=>{
  const tree=node('root',[node('a',[node('aa')]),node('b')]);expect(visibleBranches(tree,cleanPrefs(null),null).rows.map(n=>n.chatId)).toEqual(['root','a','aa','b'])
@@ -30,7 +30,7 @@ test('duplicate/cyclic nodes cannot freeze the index or visible list',()=>{
  expect(indexTree(tree).nodes.size).toBe(2);expect(visibleBranches(tree,cleanPrefs({allBranches:false,expanded:{child:true}}),null).rows.length).toBe(2)
 })
 test('invalid layout fields never enable arbitrary branches',()=>{
- expect(cleanPrefs({compact:'false',focus:'yes',expanded:{a:'true',b:true},stories:{x:9,y:'root'}})).toEqual({compact:true,allBranches:true,allChats:true,focus:false,previewOpen:false,expanded:{b:true},stories:{y:'root'}})
+ expect(cleanPrefs({compact:'false',focus:'yes',expanded:{a:'true',b:true},stories:{x:9,y:'root'}})).toEqual({compact:true,allBranches:true,focus:false,previewOpen:false,expanded:{b:true},stories:{y:'root'}})
 })
 test('layout is stored and restored independently of extension initialization',async()=>{
  let value:unknown;const request=async(_url:any,init?:RequestInit)=>{if(init?.method==='PUT')value=JSON.parse(String(init.body)).value;return value?Response.json({value}):new Response('',{status:404})}
@@ -65,3 +65,5 @@ test('expanding a 68-descendant chain reveals all 68 counted cards',()=>{
  expect(visibleBranches(root,cleanPrefs(JSON.parse(JSON.stringify(after))),null).rows.length).toBe(71)
 })
 test('collapsing one card from All leaves unrelated branches visible',()=>{const root=node('root',[node('a',[node('aa')]),node('b',[node('bb')])]);expect(visibleBranches(root,toggleBranch(cleanPrefs(null),root,'a'),null).rows.map(n=>n.chatId)).toEqual(['root','a','b','bb'])})
+
+test('dropdown migration resolves old branch or All selections to a parent chat',()=>{const branch=node('branch'),roots=[node('root',[branch]),node('standalone')];expect(parentChat(roots,'branch',null)?.chatId).toBe('root');expect(parentChat(roots,'*','branch')?.chatId).toBe('root');expect(parentChat(roots,'standalone','branch')?.chatId).toBe('standalone')})

@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test'
-import {changeForest,mutateChat} from '../src/chat-actions'
+import {changeForest,mutateChat,mostRecentChat} from '../src/chat-actions'
 import type {LibraryNode} from '../src/library-model'
 const node=(id:string,children:LibraryNode[]=[]):LibraryNode=>({chatId:id,chatName:id,parentId:null,forkAtIndex:3,branchPath:'2',messages:[],children})
 test('deleting a parent preserves its descendants as separate roots',()=>{
@@ -28,3 +28,6 @@ test('standalone changes only branch-link metadata and marks imported chats',asy
  let patch:any;await mutateChat(async(method,path,body)=>{if(method==='GET')return{id:'chat',character_id:'character'};patch={method,path,body};return{id:'chat',metadata:body}},'chat','character','standalone')
  expect(patch).toEqual({method:'PATCH',path:'/chats/chat/metadata',body:{branched_from:null,branch_at_message:null,tapestry_standalone:true}})
 })
+
+test('after deletion the newest remaining chat belongs to the same character',()=>{expect(mostRecentChat([{id:'deleted',character_id:'a',updated_at:'2030-01-01'},{id:'wrong',character_id:'b',updated_at:'2031-01-01'},{id:'old',character_id:'a',updated_at:1700000000},{id:'new',character_id:'a',updated_at:1800000000000}],'deleted','a')).toBe('new')})
+test('a character with no other chats has no homepage fallback',()=>{expect(mostRecentChat([{id:'deleted'}],'deleted','a')).toBe(null)})

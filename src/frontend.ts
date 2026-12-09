@@ -1,4 +1,5 @@
-import { changeForest, mutateChat } from './chat-actions'
+import { indexTree } from './library-model'
+import { changeForest, mutateChat, mostRecentChat } from './chat-actions'
 import { createBranchLibrary } from './library'
 // src/frontend.ts — Tapestry
 //
@@ -376,6 +377,11 @@ export function setup(ctx: SpindleFrontendContext) {
   // and scrolls the host panel — the "whole window jumps on release" bug. Pinning
   // tab.root to a definite height restores the chain so .ctv-root fills it exactly
   // and .ctv-canvas-wrap scrolls INTERNALLY instead of pushing the panel.
+  root.setAttribute('data-branch-library-root', '')
+  root.style.setProperty('padding', '0', 'important')
+  root.style.setProperty('margin', '0', 'important')
+  root.style.width = '100%'
+  root.style.boxSizing = 'border-box'
   root.style.height = '100%'
   root.style.overflow = 'hidden'
   root.innerHTML = `
@@ -485,7 +491,13 @@ export function setup(ctx: SpindleFrontendContext) {
       await mutateChat(hostApi,node.chatId,character,'delete')
       ++treeReqSeq // reject a tree snapshot taken before this mutation
       roots=changeForest(roots,node.chatId,'delete')
-      if(activeChatId===node.chatId){activeChatId=null;await (ctx as any).host?.surfaces?.invoke({kind:'route',id:'/'},{})}
+      if(activeChatId===node.chatId){
+        let remaining:any[]=[]
+        try {const reply=await hostApi('GET','/chats/character-chats/'+encodeURIComponent(character||''));remaining=Array.isArray(reply)?reply:Array.isArray(reply?.data)?reply.data:[]}catch{}
+        let next=mostRecentChat(remaining,node.chatId,character)
+        if(!next){const fallback:any[]=[];for(const root of roots)for(const n of indexTree(root).nodes.values())fallback.push({id:n.chatId,updated_at:n.messages.at(-1)?.timestamp||0});next=mostRecentChat(fallback,node.chatId,character)}
+        if(activeChatId===node.chatId){activeChatId=next;if(next)switchToChat(next)}
+      }
     },
     standalone: async node => {
       await mutateChat(hostApi,node.chatId,currentCharacterId,'standalone')

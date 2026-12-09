@@ -1,4 +1,4 @@
-import {cleanPrefs,layoutStore,visibleBranches,toggleBranch,latestMessage,ancestorPath,indexTree,type LibraryNode,type LibraryMessage,type LibraryPrefs} from './library-model'
+import {cleanPrefs,parentChat,layoutStore,visibleBranches,toggleBranch,latestMessage,ancestorPath,indexTree,type LibraryNode,type LibraryMessage,type LibraryPrefs} from './library-model'
 import {LIBRARY_CSS} from './library-styles'
 
 interface Adapter {
@@ -55,12 +55,12 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
     const snapshot=structuredClone(prefs);saving++;notify()
     writeQueue=writeQueue.then(()=>store.save(snapshot)).then(()=>{saveError=''}).catch(e=>{saveError=String(e.message||e)}).finally(()=>{saving--;notify()})
   }
-  void store.load().then(value=>{if(disposed)return;prefs=value;ready=true;if(!prefs.allChats&&characterId&&prefs.stories[characterId]){rootId=prefs.stories[characterId];storyOverride=true}render()}).catch(e=>{if(disposed)return;loadError=String(e.message||e)+' — layout changes will not overwrite saved settings.';notify()})
-  story.addEventListener('change',()=>{rootId=story.value;prefs.allChats=rootId==='*';storyOverride=true;selectedId=rootId;messagePosition=-1;limit=120;renaming=null;prefs.previewOpen=false;if(characterId)prefs.stories[characterId]=rootId;save();render()})
+  void store.load().then(value=>{if(disposed)return;prefs=value;ready=true;if(characterId&&prefs.stories[characterId]){rootId=prefs.stories[characterId];storyOverride=true}render()}).catch(e=>{if(disposed)return;loadError=String(e.message||e)+' — layout changes will not overwrite saved settings.';notify()})
+  story.addEventListener('change',()=>{rootId=story.value;storyOverride=true;selectedId=rootId;messagePosition=-1;limit=120;renaming=null;prefs.previewOpen=false;if(characterId)prefs.stories[characterId]=rootId;save();render()})
   function selection(){if(!activeRoot)return null;return indexTree(activeRoot).nodes.get(selectedId)||adapter.getRoots()[0]||null}
   function select(node:LibraryNode){selectedId=node.chatId;messagePosition=-1;renaming=null;popupRequested=true;readerMode='thread';threadStart=Math.max(0,node.messages.length-40);threadScroll=0;threadToBottom=true;prefs.previewOpen=true;save();render()}
   function showCurrent(){const active=adapter.getActiveChat(),roots=adapter.getRoots();const tree=roots.find(r=>indexTree(r).nodes.has(active||''));if(!tree)return
-    rootId='*';prefs.allChats=true;activeRoot=forestRoot(roots);selectedId=active||tree.chatId;storyOverride=true;
+    rootId=tree.chatId;activeRoot=tree;if(characterId)prefs.stories[characterId]=rootId;selectedId=active||tree.chatId;storyOverride=true;
     const path=ancestorPath(indexTree(activeRoot),selectedId);for(const id of path)prefs.expanded[id]=true
     limit=Math.max(120,visibleBranches(activeRoot,prefs,active).rows.findIndex(n=>n.chatId===selectedId)+1)
     messagePosition=-1;popupRequested=true;readerMode='thread';threadStart=Math.max(0,(selection()?.messages.length||0)-40);threadToBottom=true;prefs.previewOpen=true;save();render()
@@ -81,23 +81,22 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
     if(roots!==latestRoots){textCache.clear();latestRoots=roots}
     if(lastActive!==active){if(lastActive!==null)storyOverride=false;lastActive=active}
     if(!roots.length){grid.replaceChildren(element('div','bl-empty','Open a character chat to browse its branches.'));reader.hidden=true;story.replaceChildren();count.textContent='';return}
-    if(prefs.allChats)rootId='*'
-    if(!prefs.allChats&&!storyOverride){const matching=roots.find(r=>indexTree(r).nodes.has(active||''));rootId=matching?.chatId||prefs.stories[character]||rootId}
-    const complete=indexTree(forestRoot(roots))
-    activeRoot=rootId==='*'?forestRoot(roots):complete.nodes.get(rootId)||roots[0];if(rootId!=='*')rootId=activeRoot.chatId
-    const visible=visibleBranches(activeRoot,prefs,active),index=visible.index,rows=visible.rows.filter(n=>n.chatId!=='__bl_all_chats__')
+    if(!storyOverride){const matching=roots.find(r=>indexTree(r).nodes.has(active||''));rootId=matching?.chatId||prefs.stories[character]||rootId}
+    activeRoot=parentChat(roots,rootId,active)!
+    rootId=activeRoot.chatId
+    const {index,rows}=visibleBranches(activeRoot,prefs,active)
     if(!index.nodes.has(selectedId)){selectedId=index.nodes.has(active||'')?active!:roots[0].chatId;messagePosition=-1}
-    story.replaceChildren();const every=element('option','','All chats');every.value='*';story.append(every);for(const r of complete.nodes.values()){if(r.chatId==='__bl_all_chats__')continue;const option=element('option','',(r.parentId?'↳ ':'')+(r.chatName||'Untitled chat'));option.value=r.chatId;story.append(option)}story.value=rootId
+    story.replaceChildren();for(const r of roots){const option=element('option','',r.chatName||'Untitled chat');option.value=r.chatId;story.append(option)}story.value=rootId
     host.dataset.compact=String(prefs.compact);compact.setAttribute('aria-pressed',String(prefs.compact));focus.setAttribute('aria-pressed',String(!prefs.allBranches&&prefs.focus));all.setAttribute('aria-pressed',String(prefs.allBranches));current.disabled=!roots.some(r=>indexTree(r).nodes.has(active||''))
-    count.textContent=rootId==='*'?`${index.nodes.size-1} chats`:`${index.nodes.size-1} ${index.nodes.size===2?'branch':'branches'}`
+    count.textContent=`${index.nodes.size-1} ${index.nodes.size===2?'branch':'branches'}`
     const scroll=browser.scrollTop;grid.replaceChildren()
     for(const node of rows.slice(0,limit)){
       const card=element('article','bl-branch');card.dataset.chatId=node.chatId;card.dataset.selected=String(selectedId===node.chatId);card.dataset.root=String(node.chatId===rootId)
       const pick=button(node.chatName||'Untitled chat',()=>select(node));pick.className='bl-select';pick.replaceChildren();pick.setAttribute('aria-pressed',String(selectedId===node.chatId))
       const parentId=index.parents.get(node.chatId),parentNode=parentId?index.nodes.get(parentId):null
-      pick.append(element('span','bl-tag',node.chatId===active?'● Current chat':(!node.parentId||parentNode?.chatId==='__bl_all_chats__')?'Original chat':'Branch'))
+      pick.append(element('span','bl-tag',node.chatId===active?'● Current chat':!node.parentId?'Original chat':'Branch'))
       pick.append(element('span','bl-name',node.chatName||'Untitled chat'))
-      if(parentNode&&parentNode.chatId!=='__bl_all_chats__'){const parentLabel=element('span','bl-parent','↳ '+parentNode.chatName);parentLabel.title='Branched from '+parentNode.chatName;pick.append(parentLabel)}
+      if(parentNode){const parentLabel=element('span','bl-parent','↳ '+parentNode.chatName);parentLabel.title='Branched from '+parentNode.chatName;pick.append(parentLabel)}
       pick.append(element('span','bl-meta',`${node.messages.length} messages${node.forkAtIndex!=null?' · From #'+(node.forkAtIndex+1):''}`))
       const last=latestMessage(node),excerpt=element('span','bl-excerpt')
       if(last.role)excerpt.append(element('span','bl-excerpt-role',last.role+': '))
@@ -108,7 +107,7 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
       else foot.append(element('span','bl-muted','No further branches'))
       const cardActions=element('span','bl-card-actions')
       const edit=button('Rename '+node.chatName,()=>{renaming=node.chatId;render()},'pencil',true);edit.className='bl-edit';cardActions.append(edit)
-      if(node.parentId&&parentNode?.chatId!=='__bl_all_chats__'){const detach=button('Make standalone '+node.chatName,()=>confirmAction(node,'standalone'),'detach',true);detach.className='bl-edit';cardActions.append(detach)}
+      if(node.parentId){const detach=button('Make standalone '+node.chatName,()=>confirmAction(node,'standalone'),'detach',true);detach.className='bl-edit';cardActions.append(detach)}
       const remove=button('Delete '+node.chatName,()=>confirmAction(node,'delete'),'trash',true);remove.className='bl-edit bl-delete';cardActions.append(remove);foot.append(cardActions);card.append(foot)
       if(renaming===node.chatId)renameForm(node,card)
       grid.append(card)
@@ -117,7 +116,6 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
     if(rows.length>limit){const more=button(`Show ${Math.min(120,rows.length-limit)} more · ${rows.length-limit} remaining`,()=>{limit+=120;render()});more.classList.add('bl-more');browser.append(more)}
     browser.scrollTop=scroll;renderReader();notify()
   }
-  function forestRoot(roots:LibraryNode[]):LibraryNode{return{chatId:'__bl_all_chats__',chatName:'All chats',parentId:null,forkAtIndex:null,branchPath:null,messages:[],children:roots}}
   function closeReader(){popupRequested=false;previewToken++;prefs.previewOpen=false;if(reader.open)reader.close();reader.hidden=true}
   reader.addEventListener('cancel',event=>{event.preventDefault();closeReader()})
   reader.addEventListener('click',event=>{if(event.target===reader){const r=reader.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)closeReader()}})
@@ -130,7 +128,7 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
     const error=element('p','bl-status');error.setAttribute('role','alert');const actions=element('div','bl-nav')
     const cancel=button('Cancel',()=>closeAction()),confirm=button(kind==='delete'?'Delete chat':'Make standalone',()=>{
       if(actionBusy)return;actionBusy=true;confirm.disabled=true;cancel.disabled=true;error.textContent=''
-      void (kind==='delete'?adapter.remove(node):adapter.standalone(node)).then(()=>{if(disposed)return;if(selectedId===node.chatId)closeReader();closeAction();rootId='*';prefs.allChats=true;storyOverride=true;save();render()}).catch(e=>{if(disposed)return;error.textContent=String(e.message||e);error.dataset.error='true';confirm.disabled=false;cancel.disabled=false}).finally(()=>{actionBusy=false})
+      void (kind==='delete'?adapter.remove(node):adapter.standalone(node)).then(()=>{if(disposed)return;if(selectedId===node.chatId)closeReader();closeAction();rootId=kind==='standalone'?node.chatId:(parentChat(adapter.getRoots(),rootId,adapter.getActiveChat())?.chatId||'');if(characterId)prefs.stories[characterId]=rootId;storyOverride=true;save();render()}).catch(e=>{if(disposed)return;error.textContent=String(e.message||e);error.dataset.error='true';confirm.disabled=false;cancel.disabled=false}).finally(()=>{actionBusy=false})
     });confirm.classList.add(kind==='delete'?'bl-danger':'bl-primary');actions.append(cancel,confirm);body.append(error,actions);dialog.append(body);document.body.append(dialog)
     dialog.addEventListener('cancel',event=>{event.preventDefault();if(!actionBusy)closeAction()});dialog.showModal();cancel.focus()
   }

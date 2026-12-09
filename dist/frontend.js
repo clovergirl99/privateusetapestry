@@ -12,7 +12,7 @@ function cleanPrefs(raw) {
       if (typeof v === "string" && key !== "__proto__")
         stories[key] = v;
   }
-  return { compact: typeof r.compact === "boolean" ? r.compact : true, allBranches: typeof r.allBranches === "boolean" ? r.allBranches : true, allChats: typeof r.allChats === "boolean" ? r.allChats : true, focus: r.focus === true, previewOpen: r.previewOpen === true, expanded, stories };
+  return { compact: typeof r.compact === "boolean" ? r.compact : true, allBranches: typeof r.allBranches === "boolean" ? r.allBranches : true, focus: r.focus === true, previewOpen: r.previewOpen === true, expanded, stories };
 }
 function indexTree(root) {
   const nodes = new Map, parents = new Map, depths = new Map, descendants = new Map;
@@ -117,6 +117,9 @@ function toggleBranch(prefs, root, chatId) {
       expanded[id] = true;
   return { ...prefs, allBranches: false, focus: false, expanded };
 }
+function parentChat(roots, choice, active) {
+  return roots.find((r) => r.chatId === choice) || roots.find((r) => choice !== "*" && indexTree(r).nodes.has(choice)) || roots.find((r) => indexTree(r).nodes.has(active || "")) || roots[0];
+}
 
 // src/chat-actions.ts
 function changeForest(forest, id, action) {
@@ -161,9 +164,29 @@ async function mutateChat(request, id, characterId, action) {
       throw Error("Lumiverse did not confirm that the branch is standalone. Refresh to check its state.");
   }
 }
+function mostRecentChat(chats, excludedId, characterId) {
+  const time = (value) => {
+    if (typeof value === "number" && Number.isFinite(value))
+      return Math.abs(value) < 1000000000000 ? value * 1000 : value;
+    if (typeof value === "string" && value.trim()) {
+      const numeric = Number(value);
+      if (Number.isFinite(numeric))
+        return Math.abs(numeric) < 1000000000000 ? numeric * 1000 : numeric;
+      return Date.parse(value) || 0;
+    }
+    return 0;
+  };
+  const candidates = chats.filter((c) => c && typeof c.id === "string" && c.id !== excludedId && (!characterId || !c.character_id || c.character_id === characterId));
+  candidates.sort((a, b) => (time(b.updated_at ?? b.updatedAt) || time(b.last_message_at) || time(b.created_at)) - (time(a.updated_at ?? a.updatedAt) || time(a.last_message_at) || time(a.created_at)));
+  return candidates[0]?.id || null;
+}
 
 // src/library-styles.ts
 var LIBRARY_CSS = `
+/* Only remove the native drawer padding while our own tab root is mounted. */
+[class*="_panelContent_"]:has([data-branch-library-root]){padding:0!important;overflow:hidden!important}
+[data-branch-library-root]{padding:0!important;margin:0!important;border:0!important;min-height:0;box-sizing:border-box}
+
 .bl-host{--bl-bg:var(--faye-bg,var(--lumiverse-bg,#fffafd));--bl-paper:var(--faye-panel,var(--lumiverse-bg-elevated,#fff));--bl-soft:var(--faye-panel-alt,var(--lumiverse-fill-subtle,#f9edf3));--bl-line:var(--faye-periwinkle-light,var(--lumiverse-border,#ead5df));--bl-text:var(--faye-text,var(--lumiverse-text,#533345));--bl-dim:var(--lumiverse-text-dim,#8b6d7d);--bl-accent:var(--lumiverse-primary,#b75b85);color:var(--bl-text);background:var(--bl-bg);height:100%;min-height:0;min-width:0;overflow:hidden;font-family:inherit;font-size:13px;line-height:1.5;container-type:inline-size;display:flex;flex-direction:column}
 .bl-host *{box-sizing:border-box}.bl-host [hidden]{display:none!important}.bl-host button,.bl-host input,.bl-host select{font:inherit;color:inherit}.bl-host button{cursor:pointer}.bl-host button:disabled{opacity:.5;cursor:default}.bl-host svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7;flex-shrink:0}.bl-host button:focus-visible,.bl-host input:focus-visible,.bl-host select:focus-visible{outline:2px solid var(--bl-accent);outline-offset:2px}
 .bl-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid var(--bl-line);flex:0 0 auto;background:var(--bl-soft)}.bl-title{font-size:13px;font-weight:600;margin-right:auto}.bl-story{min-width:0;max-width:210px;flex:1 1 140px;background:var(--bl-paper);border:1px solid var(--bl-line);border-radius:6px;padding:5px 7px;font-size:12px!important}.bl-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:7px 12px;flex:0 0 auto;border-bottom:1px solid var(--bl-line)}
@@ -315,7 +338,7 @@ function createBranchLibrary(parent, adapter) {
       return;
     prefs = value;
     ready = true;
-    if (!prefs.allChats && characterId && prefs.stories[characterId]) {
+    if (characterId && prefs.stories[characterId]) {
       rootId = prefs.stories[characterId];
       storyOverride = true;
     }
@@ -328,7 +351,6 @@ function createBranchLibrary(parent, adapter) {
   });
   story.addEventListener("change", () => {
     rootId = story.value;
-    prefs.allChats = rootId === "*";
     storyOverride = true;
     selectedId = rootId;
     messagePosition = -1;
@@ -363,9 +385,10 @@ function createBranchLibrary(parent, adapter) {
     const tree = roots.find((r) => indexTree(r).nodes.has(active || ""));
     if (!tree)
       return;
-    rootId = "*";
-    prefs.allChats = true;
-    activeRoot = forestRoot(roots);
+    rootId = tree.chatId;
+    activeRoot = tree;
+    if (characterId)
+      prefs.stories[characterId] = rootId;
     selectedId = active || tree.chatId;
     storyOverride = true;
     const path = ancestorPath(indexTree(activeRoot), selectedId);
@@ -455,29 +478,20 @@ function createBranchLibrary(parent, adapter) {
       count.textContent = "";
       return;
     }
-    if (prefs.allChats)
-      rootId = "*";
-    if (!prefs.allChats && !storyOverride) {
+    if (!storyOverride) {
       const matching = roots.find((r) => indexTree(r).nodes.has(active || ""));
       rootId = matching?.chatId || prefs.stories[character] || rootId;
     }
-    const complete = indexTree(forestRoot(roots));
-    activeRoot = rootId === "*" ? forestRoot(roots) : complete.nodes.get(rootId) || roots[0];
-    if (rootId !== "*")
-      rootId = activeRoot.chatId;
-    const visible = visibleBranches(activeRoot, prefs, active), index = visible.index, rows = visible.rows.filter((n) => n.chatId !== "__bl_all_chats__");
+    activeRoot = parentChat(roots, rootId, active);
+    rootId = activeRoot.chatId;
+    const { index, rows } = visibleBranches(activeRoot, prefs, active);
     if (!index.nodes.has(selectedId)) {
       selectedId = index.nodes.has(active || "") ? active : roots[0].chatId;
       messagePosition = -1;
     }
     story.replaceChildren();
-    const every = element("option", "", "All chats");
-    every.value = "*";
-    story.append(every);
-    for (const r of complete.nodes.values()) {
-      if (r.chatId === "__bl_all_chats__")
-        continue;
-      const option = element("option", "", (r.parentId ? "↳ " : "") + (r.chatName || "Untitled chat"));
+    for (const r of roots) {
+      const option = element("option", "", r.chatName || "Untitled chat");
       option.value = r.chatId;
       story.append(option);
     }
@@ -487,7 +501,7 @@ function createBranchLibrary(parent, adapter) {
     focus.setAttribute("aria-pressed", String(!prefs.allBranches && prefs.focus));
     all.setAttribute("aria-pressed", String(prefs.allBranches));
     current.disabled = !roots.some((r) => indexTree(r).nodes.has(active || ""));
-    count.textContent = rootId === "*" ? `${index.nodes.size - 1} chats` : `${index.nodes.size - 1} ${index.nodes.size === 2 ? "branch" : "branches"}`;
+    count.textContent = `${index.nodes.size - 1} ${index.nodes.size === 2 ? "branch" : "branches"}`;
     const scroll = browser.scrollTop;
     grid.replaceChildren();
     for (const node of rows.slice(0, limit)) {
@@ -500,9 +514,9 @@ function createBranchLibrary(parent, adapter) {
       pick.replaceChildren();
       pick.setAttribute("aria-pressed", String(selectedId === node.chatId));
       const parentId = index.parents.get(node.chatId), parentNode = parentId ? index.nodes.get(parentId) : null;
-      pick.append(element("span", "bl-tag", node.chatId === active ? "● Current chat" : !node.parentId || parentNode?.chatId === "__bl_all_chats__" ? "Original chat" : "Branch"));
+      pick.append(element("span", "bl-tag", node.chatId === active ? "● Current chat" : !node.parentId ? "Original chat" : "Branch"));
       pick.append(element("span", "bl-name", node.chatName || "Untitled chat"));
-      if (parentNode && parentNode.chatId !== "__bl_all_chats__") {
+      if (parentNode) {
         const parentLabel = element("span", "bl-parent", "↳ " + parentNode.chatName);
         parentLabel.title = "Branched from " + parentNode.chatName;
         pick.append(parentLabel);
@@ -536,7 +550,7 @@ function createBranchLibrary(parent, adapter) {
       }, "pencil", true);
       edit.className = "bl-edit";
       cardActions.append(edit);
-      if (node.parentId && parentNode?.chatId !== "__bl_all_chats__") {
+      if (node.parentId) {
         const detach = button("Make standalone " + node.chatName, () => confirmAction(node, "standalone"), "detach", true);
         detach.className = "bl-edit";
         cardActions.append(detach);
@@ -562,9 +576,6 @@ function createBranchLibrary(parent, adapter) {
     browser.scrollTop = scroll;
     renderReader();
     notify();
-  }
-  function forestRoot(roots) {
-    return { chatId: "__bl_all_chats__", chatName: "All chats", parentId: null, forkAtIndex: null, branchPath: null, messages: [], children: roots };
   }
   function closeReader() {
     popupRequested = false;
@@ -614,8 +625,9 @@ function createBranchLibrary(parent, adapter) {
         if (selectedId === node.chatId)
           closeReader();
         closeAction();
-        rootId = "*";
-        prefs.allChats = true;
+        rootId = kind === "standalone" ? node.chatId : parentChat(adapter.getRoots(), rootId, adapter.getActiveChat())?.chatId || "";
+        if (characterId)
+          prefs.stories[characterId] = rootId;
         storyOverride = true;
         save();
         render();
@@ -1211,6 +1223,11 @@ function setup(ctx) {
     .ctv-swipe-act.branch:hover, .ctv-swipe-act.new:hover { background:var(--lumiverse-primary-040,#6b63c0); color:#fff; }
   `);
   const root = tab.root;
+  root.setAttribute("data-branch-library-root", "");
+  root.style.setProperty("padding", "0", "important");
+  root.style.setProperty("margin", "0", "important");
+  root.style.width = "100%";
+  root.style.boxSizing = "border-box";
   root.style.height = "100%";
   root.style.overflow = "hidden";
   root.innerHTML = `
@@ -1328,8 +1345,24 @@ function setup(ctx) {
       ++treeReqSeq;
       roots = changeForest(roots, node.chatId, "delete");
       if (activeChatId === node.chatId) {
-        activeChatId = null;
-        await ctx.host?.surfaces?.invoke({ kind: "route", id: "/" }, {});
+        let remaining = [];
+        try {
+          const reply = await hostApi("GET", "/chats/character-chats/" + encodeURIComponent(character || ""));
+          remaining = Array.isArray(reply) ? reply : Array.isArray(reply?.data) ? reply.data : [];
+        } catch {}
+        let next = mostRecentChat(remaining, node.chatId, character);
+        if (!next) {
+          const fallback = [];
+          for (const root of roots)
+            for (const n of indexTree(root).nodes.values())
+              fallback.push({ id: n.chatId, updated_at: n.messages.at(-1)?.timestamp || 0 });
+          next = mostRecentChat(fallback, node.chatId, character);
+        }
+        if (activeChatId === node.chatId) {
+          activeChatId = next;
+          if (next)
+            switchToChat(next);
+        }
       }
     },
     standalone: async (node) => {

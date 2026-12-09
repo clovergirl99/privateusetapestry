@@ -23,3 +23,10 @@ export async function mutateChat(request:(method:string,path:string,body?:unknow
     if(result?.id!==id||result?.metadata?.branched_from||result?.metadata?.branch_at_message||result?.metadata?.tapestry_standalone!==true)throw Error('Lumiverse did not confirm that the branch is standalone. Refresh to check its state.')
   }
 }
+
+export function mostRecentChat(chats:any[],excludedId:string,characterId:string|null):string|null {
+ const time=(value:unknown):number=>{if(typeof value==='number'&&Number.isFinite(value))return Math.abs(value)<1e12?value*1000:value;if(typeof value==='string'&&value.trim()){const numeric=Number(value);if(Number.isFinite(numeric))return Math.abs(numeric)<1e12?numeric*1000:numeric;return Date.parse(value)||0}return 0}
+ const candidates=chats.filter(c=>c&&typeof c.id==='string'&&c.id!==excludedId&&(!characterId||!c.character_id||c.character_id===characterId))
+ candidates.sort((a,b)=>(time(b.updated_at??b.updatedAt)||time(b.last_message_at)||time(b.created_at))-(time(a.updated_at??a.updatedAt)||time(a.last_message_at)||time(a.created_at)))
+ return candidates[0]?.id||null
+}

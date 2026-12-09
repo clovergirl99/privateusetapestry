@@ -2,6 +2,14 @@
 
 A compact library of your character’s chat branches, based on [BitHappy’s Tapestry](https://github.com/BitHappy/Tapestry). Runs inside Lumiverse on desktop and mobile.
 
+## v1.2.1
+
+The dropdown contains only parent and standalone chats, including parents with no branches. Individual branches stay as cards inside their parent, and the All chats dropdown option is removed. Saved branch selections from v1.2.0 resolve to their owning parent.
+
+The native drawer’s outer padding is removed only while Branch Library is mounted, so its header/content are flush with the drawer. Internal card spacing is preserved.
+
+Deleting the active chat opens the most recently updated remaining chat for the same character. Deleting another chat leaves the active chat unchanged. There is no homepage navigation fallback.
+
 ## v1.2.0
 
 - Click a card to read the conversation in a scrollable popup. It starts at the latest messages; Load earlier messages adds older batches. Escape, the close button, or the backdrop closes the reader.
@@ -27,7 +35,7 @@ All branches, including deeply nested branches, are included by default. **All**
 - At most 120 visible cards are initially rendered. Show more loads the next batch, keeping large libraries responsive.
 - Current chat reveals its parent path and opens its preview. Focus current path hides unrelated branches.
 - Collapse all shows just the parent chats in the selected scope.
-- Chat picker for every individual chat, branch, and unbranched conversation.
+- Chat picker for parent and standalone chats, including unbranched conversations. Branches appear as cards inside their parent.
 - Account settings store expansion, compact mode, focus, story choice, under a stable version-independent key. Save failures are displayed.
 
 ## Reading and actions

@@ -9,16 +9,16 @@ export interface LibraryNode {
   branchPath:string|null;messages:LibraryMessage[];children:LibraryNode[]
 }
 export interface LibraryPrefs {
-  compact:boolean; allBranches:boolean; allChats:boolean; focus:boolean; previewOpen:boolean
+  compact:boolean; allBranches:boolean; focus:boolean; previewOpen:boolean
   expanded:Record<string,boolean>; stories:Record<string,string>
 }
-export const DEFAULT_LIBRARY_PREFS:LibraryPrefs={compact:true,allBranches:true,allChats:true,focus:false,previewOpen:false,expanded:{},stories:{}}
+export const DEFAULT_LIBRARY_PREFS:LibraryPrefs={compact:true,allBranches:true,focus:false,previewOpen:false,expanded:{},stories:{}}
 export function cleanPrefs(raw:unknown):LibraryPrefs {
   const r=(raw&&typeof raw==='object'?raw:{}) as Partial<LibraryPrefs>
   const expanded:Record<string,boolean>={},stories:Record<string,string>={}
   if(r.expanded&&typeof r.expanded==='object')for(const [key,v]of Object.entries(r.expanded))if(typeof v==='boolean'&&key!=='__proto__')expanded[key]=v
   if(r.stories&&typeof r.stories==='object')for(const [key,v]of Object.entries(r.stories))if(typeof v==='string'&&key!=='__proto__')stories[key]=v
-  return{compact:typeof r.compact==='boolean'?r.compact:true,allBranches:typeof r.allBranches==='boolean'?r.allBranches:true,allChats:typeof r.allChats==='boolean'?r.allChats:true,focus:r.focus===true,previewOpen:r.previewOpen===true,expanded,stories}
+  return{compact:typeof r.compact==='boolean'?r.compact:true,allBranches:typeof r.allBranches==='boolean'?r.allBranches:true,focus:r.focus===true,previewOpen:r.previewOpen===true,expanded,stories}
 }
 export function indexTree(root:LibraryNode) {
   const nodes=new Map<string,LibraryNode>(),parents=new Map<string,string>(),depths=new Map<string,number>(),descendants=new Map<string,number>()
@@ -76,4 +76,9 @@ export function toggleBranch(prefs:LibraryPrefs,root:LibraryNode,chatId:string):
  if(open)expanded[chatId]=false
  else for(const id of indexTree(node).nodes.keys())expanded[id]=true
  return{...prefs,allBranches:false,focus:false,expanded}
+}
+
+/** Saved branch selections from older versions resolve to their owning parent chat. */
+export function parentChat(roots:LibraryNode[],choice:string,active:string|null):LibraryNode|undefined {
+ return roots.find(r=>r.chatId===choice)||roots.find(r=>choice!=='*'&&indexTree(r).nodes.has(choice))||roots.find(r=>indexTree(r).nodes.has(active||''))||roots[0]
 }
