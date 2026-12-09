@@ -9,16 +9,16 @@ export interface LibraryNode {
   branchPath:string|null;messages:LibraryMessage[];children:LibraryNode[]
 }
 export interface LibraryPrefs {
-  compact:boolean; focus:boolean; previewOpen:boolean
+  compact:boolean; allBranches:boolean; focus:boolean; previewOpen:boolean
   expanded:Record<string,boolean>; stories:Record<string,string>
 }
-export const DEFAULT_LIBRARY_PREFS:LibraryPrefs={compact:true,focus:false,previewOpen:false,expanded:{},stories:{}}
+export const DEFAULT_LIBRARY_PREFS:LibraryPrefs={compact:true,allBranches:true,focus:false,previewOpen:false,expanded:{},stories:{}}
 export function cleanPrefs(raw:unknown):LibraryPrefs {
   const r=(raw&&typeof raw==='object'?raw:{}) as Partial<LibraryPrefs>
   const expanded:Record<string,boolean>={},stories:Record<string,string>={}
   if(r.expanded&&typeof r.expanded==='object')for(const [key,v]of Object.entries(r.expanded))if(typeof v==='boolean'&&key!=='__proto__')expanded[key]=v
   if(r.stories&&typeof r.stories==='object')for(const [key,v]of Object.entries(r.stories))if(typeof v==='string'&&key!=='__proto__')stories[key]=v
-  return{compact:typeof r.compact==='boolean'?r.compact:true,focus:r.focus===true,previewOpen:r.previewOpen===true,expanded,stories}
+  return{compact:typeof r.compact==='boolean'?r.compact:true,allBranches:typeof r.allBranches==='boolean'?r.allBranches:true,focus:r.focus===true,previewOpen:r.previewOpen===true,expanded,stories}
 }
 export function indexTree(root:LibraryNode) {
   const nodes=new Map<string,LibraryNode>(),parents=new Map<string,string>(),depths=new Map<string,number>(),descendants=new Map<string,number>()
@@ -36,11 +36,11 @@ export function ancestorPath(index:ReturnType<typeof indexTree>,id:string):strin
   return out.reverse()
 }
 export function visibleBranches(root:LibraryNode,prefs:LibraryPrefs,activeChat:string|null){
-  const index=indexTree(root),path=new Set(prefs.focus&&activeChat?ancestorPath(index,activeChat):[]),rows:LibraryNode[]=[]
+  const index=indexTree(root),path=new Set(!prefs.allBranches&&prefs.focus&&activeChat?ancestorPath(index,activeChat):[]),rows:LibraryNode[]=[]
   const stack=[root],seen=new Set<string>()
   while(stack.length){const n=stack.pop()!;if(!n?.chatId||seen.has(n.chatId))continue;seen.add(n.chatId)
     if(path.size&&!path.has(n.chatId))continue;rows.push(n)
-    const expanded=prefs.expanded[n.chatId]??n.chatId===root.chatId
+    const expanded=prefs.allBranches||(prefs.expanded[n.chatId]??n.chatId===root.chatId)
     if(!expanded&&!path.size)continue
     for(let i=n.children.length-1;i>=0;i--)stack.push(n.children[i])
   }
@@ -59,4 +59,10 @@ export function layoutStore(request:typeof fetch=fetch){
       if(JSON.stringify(canonical(confirmed))!==snapshot)throw Error('The server did not retain the layout')
     }
   }
+}
+
+export function latestMessage(node:LibraryNode){
+ const message=node.messages.at(-1)
+ if(!message)return{role:'',text:'No messages yet.'}
+ return{role:message.role==='user'?'You':message.role==='assistant'?'Character':'System',text:(message.swipes?.[message.swipeId??0]??message.preview??'').replace(/\s+/g,' ').trim()||'(empty message)'}
 }

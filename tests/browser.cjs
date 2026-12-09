@@ -24,11 +24,16 @@ const server=http.createServer(async(req,res)=>{let data='';for await(const chun
 });
 (async()=>{await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});try{for(const width of [390,1100]){
  layout=undefined;renames=[];branches=[];reads=0;const page=await browser.newPage({viewport:{width,height:900},isMobile:width===390,hasTouch:width===390});const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:'+server.address().port);
- await page.locator('.bl-branch').first().waitFor();await page.waitForFunction(()=>document.querySelectorAll('.bl-branch').length===60);
+ await page.locator('.bl-branch').first().waitFor();await page.waitForFunction(()=>document.querySelectorAll('.bl-branch').length===120);
  assert.equal(await page.locator('.bl-host').getAttribute('data-compact'),'true');assert.equal(await page.locator('.bl-reader').isVisible(),false);assert.equal(await page.locator('.ctv-header').isVisible(),false);
- assert.equal(await page.locator('.bl-grid [data-chat-id^="child-"]').count(),0,'descendants initially collapsed');
- await page.getByRole('button',{name:'Show 60 more · 61 hidden'}).click();assert.equal(await page.locator('.bl-branch').count(),120,'large libraries page incrementally');
- await page.getByRole('button',{name:'Collapse all branches'}).click();assert.equal(await page.locator('.bl-branch').count(),60,'collapse restores bounded rendering');
+ assert.ok(await page.locator('.bl-grid [data-chat-id^="child-"]').count()>0,'nested branches are included by default');
+ assert.equal(await page.getByRole('button',{name:'Show all branches',exact:true}).getAttribute('aria-pressed'),'true');
+ assert.equal(await page.locator('.bl-excerpt').count(),120,'every compact card includes the last message');
+ assert.ok(await page.locator('.bl-excerpt').first().isVisible(),'compact mode does not hide latest message');
+ assert.match(await page.locator('.bl-excerpt').first().textContent(),/Character: Capped message/);
+ await page.getByRole('button',{name:'Show 120 more · 121 remaining'}).click();assert.equal(await page.locator('.bl-branch').count(),240,'large libraries page incrementally');
+ await page.getByRole('button',{name:'Show 1 more · 1 remaining'}).click();assert.equal(await page.locator('.bl-branch').count(),241,'all 240 branches can be seen');
+ await page.getByRole('button',{name:'Collapse all branches'}).click();assert.equal(await page.locator('.bl-branch').count(),120,'collapse restores bounded rendering');
  await page.getByRole('button',{name:'Expand branches of Branch 0',exact:true}).click();await page.locator('[data-chat-id="child-0"]').waitFor();
  await page.waitForFunction(()=>!document.querySelector('.bl-status').textContent);
  await page.evaluate(()=>window.remount());await page.locator('[data-chat-id="child-0"]').waitFor();
@@ -59,5 +64,5 @@ const server=http.createServer(async(req,res)=>{let data='';for await(const chun
  // Character switches cannot keep showing the previous character's roots.
  await page.evaluate(()=>{window.character='character-two';window.active='other-root';window.tree=[{chatId:'other-root',chatName:'Other character story',parentId:null,forkAtIndex:null,branchPath:null,messages:[],children:[]}];window.emit('CHAT_SWITCHED',{chatId:'other-root'})});await page.locator('.bl-name',{hasText:'Other character story'}).waitFor();assert.equal(await page.locator('[data-chat-id="original"]').count(),0);
  await page.evaluate(()=>window.dispose());assert.equal(await page.locator('.bl-host').count(),0);assert.equal(await page.locator('.ctv-tooltip').count(),0);assert.equal(await page.evaluate(()=>[...window.events.values()].reduce((n,s)=>n+s.size,0)),0,'all subscriptions removed on teardown');
- assert.deepEqual(errors,[]);console.log(JSON.stringify({width,compact:true,pagination:true,expansionPersists:true,focus:true,fullMessage:true,swipes:true,copy:true,branchCreation:true,rename:true,map:true,fullscreen:true,characterSwitch:true,teardown:true}));await page.close();
+ assert.deepEqual(errors,[]);console.log(JSON.stringify({width,latestMessageOnEveryCard:true,allBranches:true,compact:true,pagination:true,expansionPersists:true,focus:true,fullMessage:true,swipes:true,copy:true,branchCreation:true,rename:true,map:true,fullscreen:true,characterSwitch:true,teardown:true}));await page.close();
  }}finally{await browser.close();server.close()}})().catch(error=>{console.error(error);process.exitCode=1;server.close()});

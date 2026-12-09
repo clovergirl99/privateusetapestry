@@ -12,7 +12,7 @@ function cleanPrefs(raw) {
       if (typeof v === "string" && key !== "__proto__")
         stories[key] = v;
   }
-  return { compact: typeof r.compact === "boolean" ? r.compact : true, focus: r.focus === true, previewOpen: r.previewOpen === true, expanded, stories };
+  return { compact: typeof r.compact === "boolean" ? r.compact : true, allBranches: typeof r.allBranches === "boolean" ? r.allBranches : true, focus: r.focus === true, previewOpen: r.previewOpen === true, expanded, stories };
 }
 function indexTree(root) {
   const nodes = new Map, parents = new Map, depths = new Map, descendants = new Map;
@@ -47,7 +47,7 @@ function ancestorPath(index, id) {
   return out.reverse();
 }
 function visibleBranches(root, prefs, activeChat) {
-  const index = indexTree(root), path = new Set(prefs.focus && activeChat ? ancestorPath(index, activeChat) : []), rows = [];
+  const index = indexTree(root), path = new Set(!prefs.allBranches && prefs.focus && activeChat ? ancestorPath(index, activeChat) : []), rows = [];
   const stack = [root], seen = new Set;
   while (stack.length) {
     const n = stack.pop();
@@ -57,7 +57,7 @@ function visibleBranches(root, prefs, activeChat) {
     if (path.size && !path.has(n.chatId))
       continue;
     rows.push(n);
-    const expanded = prefs.expanded[n.chatId] ?? n.chatId === root.chatId;
+    const expanded = prefs.allBranches || (prefs.expanded[n.chatId] ?? n.chatId === root.chatId);
     if (!expanded && !path.size)
       continue;
     for (let i = n.children.length - 1;i >= 0; i--)
@@ -96,6 +96,12 @@ function layoutStore(request = fetch) {
     }
   };
 }
+function latestMessage(node) {
+  const message = node.messages.at(-1);
+  if (!message)
+    return { role: "", text: "No messages yet." };
+  return { role: message.role === "user" ? "You" : message.role === "assistant" ? "Character" : "System", text: (message.swipes?.[message.swipeId ?? 0] ?? message.preview ?? "").replace(/\s+/g, " ").trim() || "(empty message)" };
+}
 
 // src/library-styles.ts
 var LIBRARY_CSS = `
@@ -103,7 +109,7 @@ var LIBRARY_CSS = `
 .bl-host *{box-sizing:border-box}.bl-host [hidden]{display:none!important}.bl-host button,.bl-host input,.bl-host select{font:inherit;color:inherit}.bl-host button{cursor:pointer}.bl-host button:disabled{opacity:.5;cursor:default}.bl-host svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7;flex-shrink:0}.bl-host button:focus-visible,.bl-host input:focus-visible,.bl-host select:focus-visible{outline:2px solid var(--bl-accent);outline-offset:2px}
 .bl-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid var(--bl-line);flex:0 0 auto;background:var(--bl-soft)}.bl-title{font-size:13px;font-weight:600;margin-right:auto}.bl-story{min-width:0;max-width:210px;flex:1 1 140px;background:var(--bl-paper);border:1px solid var(--bl-line);border-radius:6px;padding:5px 7px;font-size:12px!important}.bl-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:7px 12px;flex:0 0 auto;border-bottom:1px solid var(--bl-line)}
 .bl-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid var(--bl-line);border-radius:6px;padding:5px 8px;background:var(--bl-paper);font-size:12px!important;min-height:28px}.bl-icon{width:28px;padding:0;flex:0 0 28px}.bl-btn[aria-pressed=true]{color:var(--bl-accent);background:var(--bl-soft);box-shadow:inset 0 0 0 1px currentColor}.bl-primary{background:var(--bl-accent);border-color:var(--bl-accent);color:var(--lumiverse-primary-contrast,#fff)!important}.bl-spacer{flex:1}.bl-count,.bl-muted{color:var(--bl-dim);font-size:11px}.bl-count{margin-right:auto}.bl-status{font-size:11px;padding:0 12px;flex:0 0 auto;overflow-wrap:anywhere}.bl-status:empty{display:none}.bl-status[data-error=true]{color:var(--lumiverse-error,#b34356)}
-.bl-main{display:flex;flex-direction:column;min-height:0;flex:1;overflow:hidden}.bl-browser{min-width:0;min-height:80px;overflow:auto;flex:1;padding:12px;overscroll-behavior:contain}.bl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(180px,100%),1fr));gap:10px;align-content:start}.bl-branch{min-width:0;position:relative;border:1px solid var(--bl-line);border-radius:10px;background:var(--bl-paper);display:flex;flex-direction:column;overflow:hidden}.bl-branch[data-root=true]{grid-column:1/-1}.bl-branch[data-selected=true]{border-color:var(--bl-accent);box-shadow:0 0 0 1px var(--bl-accent);background:var(--bl-soft)}.bl-select{display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:left;width:100%;min-width:0;background:transparent;border:0;padding:13px}.bl-name{font-size:13px;font-weight:600;overflow-wrap:anywhere}.bl-parent{color:var(--bl-dim);font-size:11px;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bl-tag{font-size:10px;color:var(--bl-accent);display:inline-flex;align-items:center;gap:5px}.bl-meta{font-size:11px;color:var(--bl-dim)}.bl-excerpt{font-size:12px;color:var(--bl-dim);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:2px 0}.bl-cardfoot{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--bl-line);padding:4px 8px;gap:5px;margin-top:auto}.bl-disclose{display:flex;align-items:center;gap:5px;padding:3px 2px;border:0;background:transparent;font-size:11px!important;color:var(--bl-accent)!important;min-height:24px}.bl-disclose svg{width:12px;height:12px}.bl-edit{border:0;background:transparent;width:25px;height:24px;display:grid;place-items:center;padding:0}.bl-edit svg{width:12px;height:12px}.bl-empty{display:grid;place-items:center;min-height:150px;text-align:center;color:var(--bl-dim);padding:20px}.bl-more{margin-top:12px;width:100%}.bl-host[data-compact=true] .bl-select{padding:9px 11px;gap:3px}.bl-host[data-compact=true] .bl-grid{gap:7px}.bl-host[data-compact=true] .bl-name{font-size:12px}.bl-host[data-compact=true] .bl-excerpt{display:none}
+.bl-main{display:flex;flex-direction:column;min-height:0;flex:1;overflow:hidden}.bl-browser{min-width:0;min-height:80px;overflow:auto;flex:1;padding:12px;overscroll-behavior:contain}.bl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(180px,100%),1fr));gap:10px;align-content:start}.bl-branch{min-width:0;position:relative;border:1px solid var(--bl-line);border-radius:10px;background:var(--bl-paper);display:flex;flex-direction:column;overflow:hidden}.bl-branch[data-root=true]{grid-column:1/-1}.bl-branch[data-selected=true]{border-color:var(--bl-accent);box-shadow:0 0 0 1px var(--bl-accent);background:var(--bl-soft)}.bl-select{display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:left;width:100%;min-width:0;background:transparent;border:0;padding:13px}.bl-name{font-size:13px;font-weight:600;overflow-wrap:anywhere}.bl-parent{color:var(--bl-dim);font-size:11px;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bl-tag{font-size:10px;color:var(--bl-accent);display:inline-flex;align-items:center;gap:5px}.bl-meta{font-size:11px;color:var(--bl-dim)}.bl-excerpt{font-size:12px;color:var(--bl-dim);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;margin:2px 0}.bl-cardfoot{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--bl-line);padding:4px 8px;gap:5px;margin-top:auto}.bl-disclose{display:flex;align-items:center;gap:5px;padding:3px 2px;border:0;background:transparent;font-size:11px!important;color:var(--bl-accent)!important;min-height:24px}.bl-disclose svg{width:12px;height:12px}.bl-edit{border:0;background:transparent;width:25px;height:24px;display:grid;place-items:center;padding:0}.bl-edit svg{width:12px;height:12px}.bl-empty{display:grid;place-items:center;min-height:150px;text-align:center;color:var(--bl-dim);padding:20px}.bl-more{margin-top:12px;width:100%}.bl-host[data-compact=true] .bl-select{padding:9px 11px;gap:3px}.bl-host[data-compact=true] .bl-grid{gap:7px}.bl-host[data-compact=true] .bl-name{font-size:12px}.bl-host[data-compact=true] .bl-excerpt{-webkit-line-clamp:2;display:-webkit-box}.bl-excerpt-role{font-weight:600;color:var(--bl-text)}
 .bl-reader{flex:0 1 auto;max-height:52%;display:flex;flex-direction:column;min-height:0;background:var(--bl-paper);border-top:1px solid var(--bl-line)}.bl-readerbar{display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px solid var(--bl-line);flex:0 0 auto;min-width:0}.bl-readername{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}.bl-readerbody{overflow:auto;padding:12px;min-height:0;overscroll-behavior:contain;display:flex;flex-direction:column;gap:12px}.bl-readertext{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;font-size:13px;margin:0;user-select:text}.bl-messagehead{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bl-role{font-size:12px;font-weight:600}.bl-nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.bl-index{width:68px;padding:4px;border:1px solid var(--bl-line);border-radius:5px;background:var(--bl-bg);font-size:12px!important}.bl-swipe{min-width:0;max-width:100%;padding:5px;background:var(--bl-bg);border:1px solid var(--bl-line);border-radius:5px;font-size:12px!important}.bl-confirm{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:10px;background:var(--bl-soft);border:1px solid var(--bl-line);border-radius:6px;font-size:12px}.bl-links{display:flex;gap:5px;flex-wrap:wrap}.bl-pager{display:flex;gap:5px;margin-top:10px;align-items:center}.bl-rename{display:flex;gap:5px;padding:8px;flex-wrap:wrap}.bl-rename input{flex:1;min-width:90px;width:100%;padding:5px;border:1px solid var(--bl-line);background:var(--bl-paper);border-radius:4px;font-size:12px}
 .ctv-root.bl-map-mode>.bl-view-switch{margin:7px 12px;align-self:flex-start}.ctv-root:not(.bl-map-mode)>.ctv-header,.ctv-root:not(.bl-map-mode)>.ctv-debug-bar,.ctv-root:not(.bl-map-mode)>.ctv-canvas-wrap,.ctv-root:not(.bl-map-mode)>.ctv-legend{display:none!important}.ctv-root.bl-map-mode>.bl-host{display:none!important}.ctv-root>.bl-view-switch{display:none}.ctv-root.bl-map-mode>.bl-view-switch{display:inline-flex}.ctv-root.bl-library-fullscreen{position:fixed;inset:20px;z-index:1000;max-height:none;height:auto!important;border:1px solid var(--lumiverse-border);border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.2)}
 @container(min-width:720px){.bl-main{flex-direction:row}.bl-browser{flex:1}.bl-reader{flex:0 0 300px;max-height:100%;border-top:0;border-left:1px solid var(--bl-line)}.bl-readerbody{flex:1}.bl-grid{grid-template-columns:repeat(auto-fill,minmax(185px,1fr))}}
@@ -173,7 +179,8 @@ function createBranchLibrary(parent, adapter) {
   const count = element("span", "bl-count"), current = button("Current chat", () => showCurrent(), "locate");
   const focus = button("Focus current path", () => {
     prefs.focus = !prefs.focus;
-    limit = 60;
+    prefs.allBranches = false;
+    limit = 120;
     save();
     render();
   }, "branch", true);
@@ -189,12 +196,22 @@ function createBranchLibrary(parent, adapter) {
       prefs.expanded[activeRoot.chatId] = true;
     }
     prefs.focus = false;
-    limit = 60;
+    prefs.allBranches = false;
+    limit = 120;
     save();
     render();
   }, "collapse", true);
+  const all = button("All", () => {
+    prefs.allBranches = true;
+    prefs.focus = false;
+    limit = 120;
+    save();
+    render();
+  });
+  all.setAttribute("aria-label", "Show all branches");
+  all.title = "Show every branch, including nested branches";
   const map = button("Message map", () => adapter.map(), "map", true);
-  toolbar.append(count, current, focus, compact, collapse, map);
+  toolbar.append(count, all, current, focus, compact, collapse, map);
   const main = element("div", "bl-main"), browser = element("div", "bl-browser"), grid = element("div", "bl-grid"), reader = element("aside", "bl-reader");
   reader.setAttribute("aria-label", "Message preview");
   reader.hidden = true;
@@ -203,7 +220,7 @@ function createBranchLibrary(parent, adapter) {
   host.append(head, toolbar, status, main);
   const store = layoutStore();
   let prefs = cleanPrefs(null), ready = false, disposed = false, writeQueue = Promise.resolve(), saveError = "", saving = 0;
-  let activeRoot = null, rootId = "", characterId = "", selectedId = "", messagePosition = -1, selectedSwipe = null, limit = 60, previewToken = 0, loadError = "";
+  let activeRoot = null, rootId = "", characterId = "", selectedId = "", messagePosition = -1, selectedSwipe = null, limit = 120, previewToken = 0, loadError = "";
   let latestRoots = [], lastActive = null, storyOverride = false, renaming = null;
   const textCache = new Map;
   function notify() {
@@ -248,7 +265,7 @@ function createBranchLibrary(parent, adapter) {
     storyOverride = true;
     selectedId = rootId;
     messagePosition = -1;
-    limit = 60;
+    limit = 120;
     renaming = null;
     prefs.previewOpen = false;
     if (characterId)
@@ -284,7 +301,7 @@ function createBranchLibrary(parent, adapter) {
     const path = ancestorPath(indexTree(tree), selectedId);
     for (const id of path)
       prefs.expanded[id] = true;
-    limit = Math.max(60, visibleBranches(tree, prefs, active).rows.findIndex((n) => n.chatId === selectedId) + 1);
+    limit = Math.max(120, visibleBranches(tree, prefs, active).rows.findIndex((n) => n.chatId === selectedId) + 1);
     messagePosition = -1;
     prefs.previewOpen = true;
     save();
@@ -340,7 +357,7 @@ function createBranchLibrary(parent, adapter) {
       characterId = character;
       rootId = ready ? prefs.stories[character] || "" : "";
       selectedId = "";
-      limit = 60;
+      limit = 120;
       messagePosition = -1;
       storyOverride = !!rootId;
       textCache.clear();
@@ -382,7 +399,8 @@ function createBranchLibrary(parent, adapter) {
     story.value = rootId;
     host.dataset.compact = String(prefs.compact);
     compact.setAttribute("aria-pressed", String(prefs.compact));
-    focus.setAttribute("aria-pressed", String(prefs.focus));
+    focus.setAttribute("aria-pressed", String(!prefs.allBranches && prefs.focus));
+    all.setAttribute("aria-pressed", String(prefs.allBranches));
     current.disabled = !roots.some((r) => indexTree(r).nodes.has(active || ""));
     count.textContent = `${index.nodes.size - 1} ${index.nodes.size === 2 ? "branch" : "branches"}`;
     const scroll = browser.scrollTop;
@@ -405,15 +423,23 @@ function createBranchLibrary(parent, adapter) {
         pick.append(parentLabel);
       }
       pick.append(element("span", "bl-meta", `${node.messages.length} messages${node.forkAtIndex != null ? " · From #" + (node.forkAtIndex + 1) : ""}`));
-      if (!prefs.compact && node.messages.length)
-        pick.append(element("span", "bl-excerpt", node.messages.at(-1).preview));
+      const last = latestMessage(node), excerpt = element("span", "bl-excerpt");
+      if (last.role)
+        excerpt.append(element("span", "bl-excerpt-role", last.role + ": "));
+      excerpt.append(document.createTextNode(last.text));
+      pick.append(excerpt);
       card.append(pick);
       const foot = element("div", "bl-cardfoot"), children = node.children.length, descendantCount = index.descendants.get(node.chatId) || 0;
       if (children) {
-        const open = prefs.expanded[node.chatId] ?? node.chatId === rootId;
+        const open = prefs.allBranches || (prefs.expanded[node.chatId] ?? node.chatId === rootId);
         const toggle = button(`${descendantCount} ${descendantCount === 1 ? "branch" : "branches"}`, () => {
+          if (prefs.allBranches) {
+            for (const id of index.nodes.keys())
+              prefs.expanded[id] = true;
+            prefs.allBranches = false;
+          }
           prefs.expanded[node.chatId] = !open;
-          limit = 60;
+          limit = 120;
           save();
           render();
         }, open ? "down" : "right");
@@ -436,8 +462,8 @@ function createBranchLibrary(parent, adapter) {
     }
     browser.querySelector(".bl-more")?.remove();
     if (rows.length > limit) {
-      const more = button(`Show ${Math.min(60, rows.length - limit)} more · ${rows.length - limit} hidden`, () => {
-        limit += 60;
+      const more = button(`Show ${Math.min(120, rows.length - limit)} more · ${rows.length - limit} remaining`, () => {
+        limit += 120;
         render();
       });
       more.classList.add("bl-more");

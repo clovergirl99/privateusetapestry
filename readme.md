@@ -2,12 +2,16 @@
 
 A compact library of your character’s chat branches, based on [BitHappy’s Tapestry](https://github.com/BitHappy/Tapestry). Runs inside Lumiverse on desktop and mobile.
 
+## v1.1.0
+
+All branches, including deeply nested branches, are included by default. **All** restores the full list after collapsing or focusing. Lists render 120 cards per batch, with a clear Show more button for larger stories. Each card now shows its latest message, with the speaker, even in compact mode (two lines compact; four lines expanded).
+
 ## Library view
 
 - Named branch cards with the parent, fork message, and message count.
-- Compact cards by default. Turn off Compact cards for short excerpts.
-- Expand a branch’s descendants only when needed. Separate branches remember their own open/closed state.
-- At most 60 visible cards are initially rendered. Show more loads the next batch, keeping large libraries responsive.
+- Compact cards by default, with a two-line latest-message excerpt. Turn off Compact cards for four lines.
+- See all branches by default, or collapse individual branches when needed. Separate branches remember their own open/closed state.
+- At most 120 visible cards are initially rendered. Show more loads the next batch, keeping large libraries responsive.
 - Current chat reveals its parent path and opens its preview. Focus current path hides unrelated branches.
 - Collapse all returns to the original chat and its direct branches.
 - Story picker for separate original chats.

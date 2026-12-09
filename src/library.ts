@@ -1,4 +1,4 @@
-import {cleanPrefs,layoutStore,visibleBranches,ancestorPath,indexTree,type LibraryNode,type LibraryMessage,type LibraryPrefs} from './library-model'
+import {cleanPrefs,layoutStore,visibleBranches,latestMessage,ancestorPath,indexTree,type LibraryNode,type LibraryMessage,type LibraryPrefs} from './library-model'
 import {LIBRARY_CSS} from './library-styles'
 
 interface Adapter {
@@ -34,16 +34,18 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
   const expandButton=button('Expand library',()=>adapter.fullscreen(),'expand',true)
   head.append(title,story,button('Reload',()=>adapter.reload(),'reload',true),expandButton)
   const count=element('span','bl-count'),current=button('Current chat',()=>showCurrent(),'locate')
-  const focus=button('Focus current path',()=>{prefs.focus=!prefs.focus;limit=60;save();render()},'branch',true)
+  const focus=button('Focus current path',()=>{prefs.focus=!prefs.focus;prefs.allBranches=false;limit=120;save();render()},'branch',true)
   const compact=button('Compact cards',()=>{prefs.compact=!prefs.compact;save();render()},'compact',true)
-  const collapse=button('Collapse all branches',()=>{if(activeRoot){for(const id of indexTree(activeRoot).nodes.keys())prefs.expanded[id]=false;prefs.expanded[activeRoot.chatId]=true;}prefs.focus=false;limit=60;save();render()},'collapse',true)
+  const collapse=button('Collapse all branches',()=>{if(activeRoot){for(const id of indexTree(activeRoot).nodes.keys())prefs.expanded[id]=false;prefs.expanded[activeRoot.chatId]=true;}prefs.focus=false;prefs.allBranches=false;limit=120;save();render()},'collapse',true)
+  const all=button('All',()=>{prefs.allBranches=true;prefs.focus=false;limit=120;save();render()})
+  all.setAttribute('aria-label','Show all branches');all.title='Show every branch, including nested branches'
   const map=button('Message map',()=>adapter.map(),'map',true)
-  toolbar.append(count,current,focus,compact,collapse,map)
+  toolbar.append(count,all,current,focus,compact,collapse,map)
   const main=element('div','bl-main'),browser=element('div','bl-browser'),grid=element('div','bl-grid'),reader=element('aside','bl-reader')
   reader.setAttribute('aria-label','Message preview');reader.hidden=true
   browser.append(grid);main.append(browser,reader);host.append(head,toolbar,status,main)
   const store=layoutStore();let prefs:LibraryPrefs=cleanPrefs(null),ready=false,disposed=false,writeQueue=Promise.resolve(),saveError='',saving=0
-  let activeRoot:LibraryNode|null=null,rootId='',characterId='',selectedId='',messagePosition=-1,selectedSwipe:number|null=null,limit=60,previewToken=0,loadError=''
+  let activeRoot:LibraryNode|null=null,rootId='',characterId='',selectedId='',messagePosition=-1,selectedSwipe:number|null=null,limit=120,previewToken=0,loadError=''
   let latestRoots:LibraryNode[]=[],lastActive:string|null=null,storyOverride=false,renaming:string|null=null
   const textCache=new Map<string,{content:string;swipes?:string[]}>()
   function notify(){if(disposed)return;status.textContent=loadError||saveError||(saving?'Saving layout…':'');status.dataset.error=String(!!(loadError||saveError))}
@@ -52,13 +54,13 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
     writeQueue=writeQueue.then(()=>store.save(snapshot)).then(()=>{saveError=''}).catch(e=>{saveError=String(e.message||e)}).finally(()=>{saving--;notify()})
   }
   void store.load().then(value=>{if(disposed)return;prefs=value;ready=true;if(characterId&&prefs.stories[characterId]){rootId=prefs.stories[characterId];storyOverride=true}render()}).catch(e=>{if(disposed)return;loadError=String(e.message||e)+' — layout changes will not overwrite saved settings.';notify()})
-  story.addEventListener('change',()=>{rootId=story.value;storyOverride=true;selectedId=rootId;messagePosition=-1;limit=60;renaming=null;prefs.previewOpen=false;if(characterId)prefs.stories[characterId]=rootId;save();render()})
+  story.addEventListener('change',()=>{rootId=story.value;storyOverride=true;selectedId=rootId;messagePosition=-1;limit=120;renaming=null;prefs.previewOpen=false;if(characterId)prefs.stories[characterId]=rootId;save();render()})
   function selection(){if(!activeRoot)return null;return indexTree(activeRoot).nodes.get(selectedId)||activeRoot}
   function select(node:LibraryNode){selectedId=node.chatId;messagePosition=-1;selectedSwipe=null;renaming=null;prefs.previewOpen=true;save();render()}
   function showCurrent(){const active=adapter.getActiveChat(),roots=adapter.getRoots();const tree=roots.find(r=>indexTree(r).nodes.has(active||''));if(!tree)return
     rootId=tree.chatId;activeRoot=tree;selectedId=active||tree.chatId;storyOverride=true;if(characterId)prefs.stories[characterId]=rootId
     const path=ancestorPath(indexTree(tree),selectedId);for(const id of path)prefs.expanded[id]=true
-    limit=Math.max(60,visibleBranches(tree,prefs,active).rows.findIndex(n=>n.chatId===selectedId)+1)
+    limit=Math.max(120,visibleBranches(tree,prefs,active).rows.findIndex(n=>n.chatId===selectedId)+1)
     messagePosition=-1;prefs.previewOpen=true;save();render()
     grid.querySelector<HTMLElement>('[data-chat-id="'+CSS.escape(selectedId)+'"]')?.scrollIntoView({block:'nearest'})
   }
@@ -73,7 +75,7 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
   function render(){if(disposed)return
     const roots=adapter.getRoots(),active=adapter.getActiveChat(),character=adapter.getCharacter()||''
     const characterChanged=character!==characterId
-    if(characterChanged){characterId=character;rootId=ready?(prefs.stories[character]||''):'';selectedId='';limit=60;messagePosition=-1;storyOverride=!!rootId;textCache.clear();reader.hidden=true}
+    if(characterChanged){characterId=character;rootId=ready?(prefs.stories[character]||''):'';selectedId='';limit=120;messagePosition=-1;storyOverride=!!rootId;textCache.clear();reader.hidden=true}
     if(roots!==latestRoots){textCache.clear();latestRoots=roots}
     if(lastActive!==active){if(lastActive!==null)storyOverride=false;lastActive=active}
     if(!roots.length){grid.replaceChildren(element('div','bl-empty','Open a character chat to browse its branches.'));reader.hidden=true;story.replaceChildren();count.textContent='';return}
@@ -82,7 +84,7 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
     const {rows,index}=visibleBranches(activeRoot,prefs,active)
     if(!index.nodes.has(selectedId)){selectedId=index.nodes.has(active||'')?active!:rootId;messagePosition=-1}
     story.replaceChildren();for(const r of roots){const option=element('option','',r.chatName||'Untitled chat');option.value=r.chatId;story.append(option)}story.value=rootId
-    host.dataset.compact=String(prefs.compact);compact.setAttribute('aria-pressed',String(prefs.compact));focus.setAttribute('aria-pressed',String(prefs.focus));current.disabled=!roots.some(r=>indexTree(r).nodes.has(active||''))
+    host.dataset.compact=String(prefs.compact);compact.setAttribute('aria-pressed',String(prefs.compact));focus.setAttribute('aria-pressed',String(!prefs.allBranches&&prefs.focus));all.setAttribute('aria-pressed',String(prefs.allBranches));current.disabled=!roots.some(r=>indexTree(r).nodes.has(active||''))
     count.textContent=`${index.nodes.size-1} ${index.nodes.size===2?'branch':'branches'}`
     const scroll=browser.scrollTop;grid.replaceChildren()
     for(const node of rows.slice(0,limit)){
@@ -93,17 +95,19 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
       pick.append(element('span','bl-name',node.chatName||'Untitled chat'))
       if(parentNode){const parentLabel=element('span','bl-parent','↳ '+parentNode.chatName);parentLabel.title='Branched from '+parentNode.chatName;pick.append(parentLabel)}
       pick.append(element('span','bl-meta',`${node.messages.length} messages${node.forkAtIndex!=null?' · From #'+(node.forkAtIndex+1):''}`))
-      if(!prefs.compact&&node.messages.length)pick.append(element('span','bl-excerpt',node.messages.at(-1)!.preview))
+      const last=latestMessage(node),excerpt=element('span','bl-excerpt')
+      if(last.role)excerpt.append(element('span','bl-excerpt-role',last.role+': '))
+      excerpt.append(document.createTextNode(last.text));pick.append(excerpt)
       card.append(pick)
       const foot=element('div','bl-cardfoot'),children=node.children.length,descendantCount=index.descendants.get(node.chatId)||0
-      if(children){const open=prefs.expanded[node.chatId]??node.chatId===rootId;const toggle=button(`${descendantCount} ${descendantCount===1?'branch':'branches'}`,()=>{prefs.expanded[node.chatId]=!open;limit=60;save();render()},open?'down':'right');toggle.className='bl-disclose';toggle.setAttribute('aria-label',(open?'Collapse':'Expand')+' branches of '+node.chatName);toggle.setAttribute('aria-expanded',String(open));foot.append(toggle)}
+      if(children){const open=prefs.allBranches||(prefs.expanded[node.chatId]??node.chatId===rootId);const toggle=button(`${descendantCount} ${descendantCount===1?'branch':'branches'}`,()=>{if(prefs.allBranches){for(const id of index.nodes.keys())prefs.expanded[id]=true;prefs.allBranches=false}prefs.expanded[node.chatId]=!open;limit=120;save();render()},open?'down':'right');toggle.className='bl-disclose';toggle.setAttribute('aria-label',(open?'Collapse':'Expand')+' branches of '+node.chatName);toggle.setAttribute('aria-expanded',String(open));foot.append(toggle)}
       else foot.append(element('span','bl-muted','No further branches'))
       const edit=button('Rename '+node.chatName,()=>{renaming=node.chatId;render()},'pencil',true);edit.className='bl-edit';foot.append(edit);card.append(foot)
       if(renaming===node.chatId)renameForm(node,card)
       grid.append(card)
     }
     browser.querySelector('.bl-more')?.remove()
-    if(rows.length>limit){const more=button(`Show ${Math.min(60,rows.length-limit)} more · ${rows.length-limit} hidden`,()=>{limit+=60;render()});more.classList.add('bl-more');browser.append(more)}
+    if(rows.length>limit){const more=button(`Show ${Math.min(120,rows.length-limit)} more · ${rows.length-limit} remaining`,()=>{limit+=120;render()});more.classList.add('bl-more');browser.append(more)}
     browser.scrollTop=scroll;renderReader();notify()
   }
   function renderReader(){const node=selection();previewToken++;const token=previewToken
