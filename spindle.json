@@ -1,0 +1,15 @@
+{
+  "version": "1.0.0",
+  "name": "Branch Library",
+  "identifier": "tapestry_branch_library",
+  "author": "clovergirl99; based on BitHappy\u2019s MIT-licensed Tapestry",
+  "description": "A compact, collapsible library of your character chat branches, with persistent layout, message previews, swipes and the original Tapestry map.",
+  "permissions": [
+    "chats",
+    "chat_mutation"
+  ],
+  "entry_backend": "dist/backend.js",
+  "entry_frontend": "dist/frontend.js",
+  "github": "https://github.com/clovergirl99/privateusetapestry",
+  "homepage": "https://github.com/clovergirl99/privateusetapestry"
+}

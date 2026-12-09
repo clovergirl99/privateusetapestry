@@ -1,0 +1,11 @@
+# Dependencies (bun install)
+node_modules/
+
+# OS and editor clutter
+.DS_Store
+thumbs.db
+
+# Local visual checks
+library-*.png
+test-results.log
+tests/geometry.cjs
