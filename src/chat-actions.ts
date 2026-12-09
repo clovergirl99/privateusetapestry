@@ -30,3 +30,23 @@ export function mostRecentChat(chats:any[],excludedId:string,characterId:string|
  candidates.sort((a,b)=>(time(b.updated_at??b.updatedAt)||time(b.last_message_at)||time(b.created_at))-(time(a.updated_at??a.updatedAt)||time(a.last_message_at)||time(a.created_at)))
  return candidates[0]?.id||null
 }
+
+export class ChatTreeDeleteError extends Error {
+ constructor(message:string,public removed:string[]){super(message)}
+}
+/** Delete precisely the confirmed snapshot, children first, after checking ownership. */
+export async function deleteChatTree(request:(method:string,path:string,body?:unknown)=>Promise<any>,ids:string[],characterId:string|null):Promise<string[]>{
+ const plan=[...new Set(ids)],removed:string[]=[]
+ if(!plan.length)return removed
+ if(plan.some(id=>typeof id!=='string'||!id.trim()))throw new ChatTreeDeleteError('Invalid chat selection',removed)
+ try{
+   // Do not start a destructive operation if any planned chat fails validation.
+   for(const id of plan){const chat=await request('GET','/chats/'+encodeURIComponent(id));if(chat?.id!==id||(characterId&&chat.character_id!==characterId))throw Error('A chat in this branch tree changed. Refresh before deleting it.')}
+   for(const id of [...plan].reverse()){
+     const result=await request('DELETE','/chats/'+encodeURIComponent(id))
+     if(result?.success!==true)throw Error('Lumiverse did not confirm a chat deletion. Refresh to check its state.')
+     removed.push(id)
+   }
+   return removed
+ }catch(error:any){throw new ChatTreeDeleteError((removed.length?`${removed.length} ${removed.length===1?'chat':'chats'} deleted before the operation stopped. `:'')+(error?.message||'Could not delete the branch tree'),removed)}
+}

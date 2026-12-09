@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test'
-import {changeForest,mutateChat,mostRecentChat} from '../src/chat-actions'
+import {changeForest,mutateChat,mostRecentChat,deleteChatTree} from '../src/chat-actions'
 import type {LibraryNode} from '../src/library-model'
 const node=(id:string,children:LibraryNode[]=[]):LibraryNode=>({chatId:id,chatName:id,parentId:null,forkAtIndex:3,branchPath:'2',messages:[],children})
 test('deleting a parent preserves its descendants as separate roots',()=>{
@@ -31,3 +31,10 @@ test('standalone changes only branch-link metadata and marks imported chats',asy
 
 test('after deletion the newest remaining chat belongs to the same character',()=>{expect(mostRecentChat([{id:'deleted',character_id:'a',updated_at:'2030-01-01'},{id:'wrong',character_id:'b',updated_at:'2031-01-01'},{id:'old',character_id:'a',updated_at:1700000000},{id:'new',character_id:'a',updated_at:1800000000000}],'deleted','a')).toBe('new')})
 test('a character with no other chats has no homepage fallback',()=>{expect(mostRecentChat([{id:'deleted'}],'deleted','a')).toBe(null)})
+
+test('whole-tree deletion checks the entire plan before deleting children first',async()=>{
+ const calls:any[]=[];const removed=await deleteChatTree(async(method,path)=>{calls.push([method,path]);return method==='GET'?{id:path.split('/').pop(),character_id:'character'}:{success:true}},['root','a','aa','b'],'character')
+ expect(calls.slice(0,4).every(c=>c[0]==='GET')).toBe(true);expect(calls.slice(4)).toEqual([['DELETE','/chats/b'],['DELETE','/chats/aa'],['DELETE','/chats/a'],['DELETE','/chats/root']]);expect(removed).toEqual(['b','aa','a','root'])
+})
+test('a foreign chat aborts whole-tree deletion before any writes',async()=>{const methods:string[]=[];await expect(deleteChatTree(async(method,path)=>{methods.push(method);return{id:path.split('/').pop(),character_id:path.endsWith('/foreign')?'other':'character'}},['root','foreign'],'character')).rejects.toThrow('changed');expect(methods).toEqual(['GET','GET'])})
+test('partial tree deletion reports exactly the confirmed removals and stops',async()=>{const writes:string[]=[];try{await deleteChatTree(async(method,path)=>{if(method==='GET')return{id:path.split('/').pop(),character_id:'character'};writes.push(path);if(path==='/chats/a')throw Error('Connection failed');return{success:true}},['root','a','child'],'character');throw Error('Expected failure')}catch(error:any){expect(error.removed).toEqual(['child']);expect(error.message).toContain('1 chat deleted');expect(writes).toEqual(['/chats/child','/chats/a'])}})

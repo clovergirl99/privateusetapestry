@@ -1,6 +1,6 @@
 import { deleteSelectedMessages, removeMessagesFromForest } from './message-actions'
 import { indexTree } from './library-model'
-import { changeForest, mutateChat, mostRecentChat } from './chat-actions'
+import { changeForest, mutateChat, mostRecentChat, deleteChatTree } from './chat-actions'
 import { createBranchLibrary } from './library'
 // src/frontend.ts — Tapestry
 //
@@ -490,14 +490,22 @@ export function setup(ctx: SpindleFrontendContext) {
     remove: async node => {
       const character=currentCharacterId
       await mutateChat(hostApi,node.chatId,character,'delete')
-      ++treeReqSeq // reject a tree snapshot taken before this mutation
+      ++treeReqSeq
       roots=changeForest(roots,node.chatId,'delete')
-      if(activeChatId===node.chatId){
-        let remaining:any[]=[]
-        try {const reply=await hostApi('GET','/chats/character-chats/'+encodeURIComponent(character||''));remaining=Array.isArray(reply)?reply:Array.isArray(reply?.data)?reply.data:[]}catch{}
-        let next=mostRecentChat(remaining,node.chatId,character)
-        if(!next){const fallback:any[]=[];for(const root of roots)for(const n of indexTree(root).nodes.values())fallback.push({id:n.chatId,updated_at:n.messages.at(-1)?.timestamp||0});next=mostRecentChat(fallback,node.chatId,character)}
-        if(activeChatId===node.chatId){activeChatId=next;if(next)switchToChat(next)}
+      await openRecentAfterDeletion([node.chatId],character)
+    },
+    removeTree: async (_node, ids) => {
+      const character=currentCharacterId
+      let removed:string[]=[]
+      try {removed=await deleteChatTree(hostApi,ids,character)}
+      catch(error:any){removed=Array.isArray(error?.removed)?error.removed:[];throw error}
+      finally {
+        if(removed.length&&currentCharacterId===character){
+          ++treeReqSeq
+          clearTimeout(autoRefreshTimer)
+          for(const id of removed)roots=changeForest(roots,id,'delete')
+          await openRecentAfterDeletion(removed,character)
+        }
       }
     },
     deleteMessages: async (node, ids) => {
@@ -526,6 +534,16 @@ export function setup(ctx: SpindleFrontendContext) {
     fullscreen: () => toggleLibraryFullscreen(),
     addStyle: css => ctx.dom.addStyle(css),
   })
+
+  async function openRecentAfterDeletion(removed:string[],character:string|null){
+    const deleted=new Set(removed),previous=activeChatId
+    if(!previous||!deleted.has(previous))return
+    let remaining:any[]=[]
+    try {const reply=await hostApi('GET','/chats/character-chats/'+encodeURIComponent(character||''));remaining=(Array.isArray(reply)?reply:Array.isArray(reply?.data)?reply.data:[]).filter(c=>!deleted.has(c.id))}catch{}
+    let next=mostRecentChat(remaining,previous,character)
+    if(!next){const fallback:any[]=[];for(const root of roots)for(const n of indexTree(root).nodes.values())if(!deleted.has(n.chatId))fallback.push({id:n.chatId,updated_at:n.messages.at(-1)?.timestamp||0});next=mostRecentChat(fallback,previous,character)}
+    if(activeChatId===previous&&currentCharacterId===character){activeChatId=next;if(next)switchToChat(next)}
+  }
 
   const dbg = (msg) => {
     const ts = new Date().toLocaleTimeString([], { hour:'2-digit', minute:'2-digit', second:'2-digit' })

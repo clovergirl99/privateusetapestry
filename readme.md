@@ -2,6 +2,12 @@
 
 A compact library of your character’s chat branches, based on [BitHappy’s Tapestry](https://github.com/BitHappy/Tapestry). Runs inside Lumiverse on desktop and mobile.
 
+## v1.4.0
+
+A chat’s trash button now offers **Delete chat and all branches** when it has descendants. This opens a separate confirmation with the exact chat count, including every nested branch. Only that confirmed set is deleted, children first; other chats remain. The original **Delete chat** action still keeps child branches.
+
+If the active chat is among the deleted chats, the most recent remaining chat for the same character opens. A failed multi-chat request stops, displays the confirmed progress, and keeps the remaining IDs available for retry rather than pretending the entire operation succeeded.
+
 ## v1.3.0
 
 The popup’s **Select messages** icon enters selection mode. Full message text stays visible, with a checkbox on each message and a persistent selected-count toolbar below the conversation. Select individual messages or select all, then **Delete selected** and confirm. Cancel selection leaves everything unchanged.

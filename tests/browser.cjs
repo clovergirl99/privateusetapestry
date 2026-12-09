@@ -22,7 +22,7 @@ const server=http.createServer(async(req,res)=>{let data='';for await(const chun
  if(url.pathname.endsWith('/branch')){branches.push(JSON.parse(data));return json({id:'created-'+branches.length})}
  if(url.pathname.endsWith('/messages')){const id=url.pathname.split('/')[4];if(id.startsWith('created-'))return json({data:[{id:'new-message'}]});const offset=Number(url.searchParams.get('offset')||0),limit=Number(url.searchParams.get('limit')||40);return json({data:messages(id).slice(offset,offset+limit).map(m=>({...m,content:m.index===11?'Full message: he waited at the door and asked for the truth.':m.preview}))})}
  if(url.pathname.startsWith('/api/v1/chats/character-chats/'))return json([{id:'child-4',character_id:'character-one',updated_at:2100000000},{id:'branch-10',character_id:'character-one',updated_at:2000000000},{id:'original',character_id:'character-one',updated_at:1700000000},{id:'foreign',character_id:'other-character',updated_at:2200000000}]);
- if(url.pathname.startsWith('/api/v1/chats/')&&req.method==='GET')return json({id:url.pathname.split('/')[4],character_id:url.pathname.split('/')[4]==='long-chat'?'long-character':'character-one',metadata:{branched_from:'original',branch_at_message:'fork'}});
+ if(url.pathname.startsWith('/api/v1/chats/')&&req.method==='GET')return json({id:url.pathname.split('/')[4],character_id:url.pathname.split('/')[4]==='long-chat'?'long-character':url.pathname.split('/')[4].startsWith('tree-')?'tree-character':'character-one',metadata:{branched_from:'original',branch_at_message:'fork'}});
  if(url.pathname.endsWith('/metadata')&&req.method==='PATCH'){const id=url.pathname.split('/')[4];detaches.push({id,body:JSON.parse(data)});return json({id,metadata:JSON.parse(data)})}
  if(url.pathname.startsWith('/api/v1/chats/')&&req.method==='DELETE'){if(failDelete){res.statusCode=500;return json({error:'Failed'})}deletions.push(url.pathname.split('/')[4]);return json({success:true})}
 
@@ -161,8 +161,23 @@ const server=http.createServer(async(req,res)=>{let data='';for await(const chun
 
  assert.equal(await page.locator('.bl-swipe').count(),0);
  await page.keyboard.press('Escape');assert.equal(await popup().isVisible(),false);
+ // Whole-tree deletion is a separate, counted action; cancel makes no writes.
+ await page.evaluate(()=>{const make=(id,name,parentId=null,children=[])=>({chatId:id,chatName:name,parentId,forkAtIndex:parentId?0:null,branchPath:null,messages:[{id:id+'-m',index:0,role:'user',preview:'Keep chat text',timestamp:0,swipeCount:1,swipeId:0}],children});window.character='tree-character';window.active='tree-aa';window.tree=[make('tree-root','Tree parent',null,[make('tree-a','Tree branch A','tree-root',[make('tree-aa','Nested branch','tree-a')]),make('tree-b','Tree branch B','tree-root')]),make('tree-keep','Unrelated chat')];window.remount()});
+ await page.locator('[data-chat-id="tree-root"]').waitFor();const deletedBeforeTree=deletions.length;
+ await page.getByRole('button',{name:'Delete Tree parent',exact:true}).click();
+ await page.getByRole('dialog',{name:'Delete chat',exact:true}).getByRole('button',{name:'Delete chat and all branches',exact:true}).click();
+ const treeDialog=()=>page.getByRole('dialog',{name:'Delete chat and all branches',exact:true});
+ await treeDialog().getByText('4 chats total:',{exact:false}).waitFor();assert.equal(deletions.length,deletedBeforeTree);
+ await treeDialog().getByRole('button',{name:'Cancel',exact:true}).click();assert.equal(deletions.length,deletedBeforeTree);
+ await page.getByRole('button',{name:'Delete Tree parent',exact:true}).click();await page.getByRole('dialog',{name:'Delete chat',exact:true}).getByRole('button',{name:'Delete chat and all branches',exact:true}).click();
+ await treeDialog().getByRole('button',{name:'Delete all 4 chats',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('.bl-name')?.textContent==='Unrelated chat');
+ assert.deepEqual(deletions.slice(deletedBeforeTree),['tree-b','tree-aa','tree-a','tree-root']);
+ assert.deepEqual(await page.getByRole('combobox',{name:'Story',exact:true}).locator('option').evaluateAll(options=>options.map(o=>o.value)),['tree-keep'],'unrelated chats survive tree deletion');
+ await page.waitForFunction(()=>window.routes.some(r=>r.params.chatId==='tree-keep'));
+ assert.equal(await page.evaluate(()=>window.routes.some(r=>r.ref.id==='/')),false);
  // Character switches cannot keep showing the previous character's roots.
  await page.evaluate(()=>{window.character='character-two';window.active='other-root';window.tree=[{chatId:'other-root',chatName:'Other character story',parentId:null,forkAtIndex:null,branchPath:null,messages:[],children:[]}];window.emit('CHAT_SWITCHED',{chatId:'other-root'})});await page.locator('.bl-name',{hasText:'Other character story'}).waitFor();assert.equal(await page.locator('[data-chat-id="original"]').count(),0);
  await page.evaluate(()=>window.dispose());assert.equal(await page.locator('.bl-host').count(),0);assert.equal(await page.locator('.ctv-tooltip').count(),0);assert.equal(await page.evaluate(()=>[...window.events.values()].reduce((n,s)=>n+s.size,0)),0,'all subscriptions removed on teardown');
- assert.deepEqual(errors,[]);console.log(JSON.stringify({width,latestMessageOnEveryCard:true,allBranches:true,compact:true,pagination:true,expansionPersists:true,focus:true,popupReader:true,selectedMessageDeletion:true,fullTextDuringSelection:true,parentChatsOnlyInPicker:true,flushPanelEdges:true,recentChatAfterDelete:true,deleteChat:true,standalone:true,noSwipeControls:true,fullMessage:true,copy:true,branchCreation:true,rename:true,cardsOnly:true,countMatchesExpandedCards:true,fullscreen:true,characterSwitch:true,teardown:true}));await page.close();
+ assert.deepEqual(errors,[]);console.log(JSON.stringify({width,latestMessageOnEveryCard:true,allBranches:true,compact:true,pagination:true,expansionPersists:true,focus:true,popupReader:true,selectedMessageDeletion:true,fullTextDuringSelection:true,parentChatsOnlyInPicker:true,flushPanelEdges:true,recentChatAfterDelete:true,deleteChat:true,deleteChatTree:true,standalone:true,noSwipeControls:true,fullMessage:true,copy:true,branchCreation:true,rename:true,cardsOnly:true,countMatchesExpandedCards:true,fullscreen:true,characterSwitch:true,teardown:true}));await page.close();
  }}finally{await browser.close();server.close()}})().catch(error=>{console.error(error);process.exitCode=1;server.close()});

@@ -10,6 +10,7 @@ interface Adapter {
   branch:(node:LibraryNode,msg:LibraryMessage,swipe:number)=>Promise<void>
   rename:(node:LibraryNode,name:string)=>Promise<void>
   deleteMessages:(node:LibraryNode,ids:string[])=>Promise<{removed:string[]}>
+  removeTree:(node:LibraryNode,ids:string[])=>Promise<void>
   remove:(node:LibraryNode)=>Promise<void>;standalone:(node:LibraryNode)=>Promise<void>
   messages:(chatId:string,offset:number,limit:number)=>Promise<Array<{id:string;content:string}>>
   reload:()=>void;fullscreen:()=>void;addStyle:(css:string)=>unknown
@@ -160,16 +161,30 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
     }finally{messageDeleteBusy=false;if(!disposed&&popupRequested)renderReader()}
   }
   function closeAction(){if(actionDialog?.open)actionDialog.close();actionDialog?.remove();actionDialog=null}
-  function confirmAction(node:LibraryNode,kind:'delete'|'standalone'){
+  function confirmAction(node:LibraryNode,kind:'delete'|'delete-tree'|'standalone'){
     closeAction();actionDialog=element('dialog','bl-host bl-popup bl-action-dialog');const dialog=actionDialog
-    dialog.setAttribute('aria-label',kind==='delete'?'Delete chat':'Make standalone chat')
-    const body=element('div','bl-readerbody'),heading=element('strong','',kind==='delete'?'Delete this chat?':'Make this a parent chat?')
-    body.append(heading,element('p','bl-readertext',node.chatName),element('p','bl-muted',kind==='delete'?'This deletes this chat and its messages. Other chats and existing branches are kept.':'This chat keeps its messages and becomes a separate parent chat. Its own branches stay with it.'))
+    const treeDelete=kind==='delete-tree',deleting=kind!=='standalone'
+    let remainingPlan=treeDelete?[...indexTree(node).order]:[]
+    dialog.setAttribute('aria-label',treeDelete?'Delete chat and all branches':kind==='delete'?'Delete chat':'Make standalone chat')
+    const body=element('div','bl-readerbody'),heading=element('strong','',treeDelete?'Delete this chat and every branch?':kind==='delete'?'Delete this chat?':'Make this a parent chat?')
+    const description=element('p','bl-muted',treeDelete?`${remainingPlan.length} chats total: this chat plus ${remainingPlan.length-1} nested branches. Their messages will also be deleted. Other chats are kept.`:kind==='delete'?'This deletes this chat and its messages. Other chats and existing branches are kept.':'This chat keeps its messages and becomes a separate parent chat. Its own branches stay with it.')
+    body.append(heading,element('p','bl-readertext',node.chatName),description)
     const error=element('p','bl-status');error.setAttribute('role','alert');const actions=element('div','bl-nav')
-    const cancel=button('Cancel',()=>closeAction()),confirm=button(kind==='delete'?'Delete chat':'Make standalone',()=>{
-      if(actionBusy)return;actionBusy=true;confirm.disabled=true;cancel.disabled=true;error.textContent=''
-      void (kind==='delete'?adapter.remove(node):adapter.standalone(node)).then(()=>{if(disposed)return;if(selectedId===node.chatId)closeReader();closeAction();rootId=kind==='standalone'?node.chatId:(parentChat(adapter.getRoots(),rootId,adapter.getActiveChat())?.chatId||'');if(characterId)prefs.stories[characterId]=rootId;storyOverride=true;save();render()}).catch(e=>{if(disposed)return;error.textContent=String(e.message||e);error.dataset.error='true';confirm.disabled=false;cancel.disabled=false}).finally(()=>{actionBusy=false})
-    });confirm.classList.add(kind==='delete'?'bl-danger':'bl-primary');actions.append(cancel,confirm);body.append(error,actions);dialog.append(body);document.body.append(dialog)
+    const cancel=button('Cancel',()=>closeAction()),confirm=button(treeDelete?'Delete all '+remainingPlan.length+' chats':kind==='delete'?'Delete chat':'Make standalone',()=>{
+      if(actionBusy)return;actionBusy=true;dialog.setAttribute('aria-busy','true');for(const button of dialog.querySelectorAll('button'))button.disabled=true;error.textContent='';if(treeDelete)confirm.textContent='Deleting '+remainingPlan.length+' chats…'
+      const planned=[...remainingPlan]
+      void (treeDelete?adapter.removeTree(node,planned):kind==='delete'?adapter.remove(node):adapter.standalone(node)).then(()=>{
+        if(disposed)return;if(selectedId===node.chatId||(treeDelete&&planned.includes(selectedId)))closeReader();closeAction()
+        rootId=kind==='standalone'?node.chatId:(parentChat(adapter.getRoots(),rootId,adapter.getActiveChat())?.chatId||'')
+        if(characterId)prefs.stories[characterId]=rootId;storyOverride=true;save();render()
+      }).catch(e=>{
+        if(disposed)return
+        if(treeDelete&&Array.isArray(e?.removed)&&e.removed.length){const gone=new Set(e.removed);remainingPlan=remainingPlan.filter(id=>!gone.has(id));description.textContent=remainingPlan.length+' chats remain in this confirmed branch tree.';confirm.textContent='Delete all '+remainingPlan.length+' chats';render()}
+        error.textContent=String(e.message||e);error.dataset.error='true';for(const button of dialog.querySelectorAll('button'))button.disabled=false;if(treeDelete)confirm.textContent='Delete all '+remainingPlan.length+' chats'
+      }).finally(()=>{actionBusy=false;dialog.removeAttribute('aria-busy')})
+    });confirm.classList.add(deleting?'bl-danger':'bl-primary');actions.append(cancel,confirm);body.append(error,actions)
+    if(kind==='delete'&&node.children.length){const entire=button('Delete chat and all branches',()=>confirmAction(node,'delete-tree'),'branch');entire.classList.add('bl-delete-selected');body.append(entire)}
+    dialog.append(body);document.body.append(dialog)
     dialog.addEventListener('cancel',event=>{event.preventDefault();if(!actionBusy)closeAction()});dialog.showModal();cancel.focus()
   }
   function renderThread(node:LibraryNode,body:HTMLElement,token:number){
