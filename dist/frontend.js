@@ -314,6 +314,47 @@ async function moveChat(request, id, parentId, characterId) {
   if (result?.id !== id || result?.metadata?.branched_from !== parentId || result?.metadata?.branch_at_message != null || result?.metadata?.tapestry_standalone === true || result?.metadata?.tapestry_parent_chat_id !== parentId)
     throw Error("Lumiverse did not confirm the move. Refresh to check its state.");
 }
+function promoteChatInForest(forest, rootId, chosenId) {
+  const original = forest.find((root) => root.chatId === rootId);
+  if (!original || rootId === chosenId || !indexTree(original).nodes.has(chosenId))
+    throw Error("Choose a branch inside the current parent chat. Refresh if it moved.");
+  const changed = moveChatInForest(changeForest(forest, chosenId, "standalone"), rootId, chosenId);
+  const replacement = changed.find((root) => root.chatId === chosenId);
+  return forest.map((root) => root.chatId === rootId ? replacement : changed.find((next) => next.chatId === root.chatId)).filter(Boolean);
+}
+
+class ChatPromotionError extends Error {
+  detached;
+  constructor(message, detached) {
+    super(message);
+    this.detached = detached;
+  }
+}
+async function promoteChat(request, rootId, chosenId, characterId) {
+  if (rootId === chosenId)
+    throw new ChatPromotionError("This chat is already the parent.", false);
+  let detached = false;
+  try {
+    const read = async (id) => {
+      const chat = await request("GET", "/chats/" + encodeURIComponent(id));
+      if (chat?.id !== id || characterId && chat.character_id !== characterId)
+        throw Error("A chat changed. Refresh before changing the parent.");
+      return chat;
+    };
+    const original = await read(rootId), chosen = await read(chosenId);
+    if (original.character_id !== chosen.character_id)
+      throw Error("The chats must belong to the same character.");
+    const result = await request("PATCH", "/chats/" + encodeURIComponent(chosenId) + "/metadata", { branched_from: null, branch_at_message: null, tapestry_standalone: true, tapestry_parent_chat_id: null });
+    if (result?.id !== chosenId || result?.metadata?.branched_from || result?.metadata?.branch_at_message || result?.metadata?.tapestry_standalone !== true || result?.metadata?.tapestry_parent_chat_id != null)
+      throw Error("Lumiverse did not confirm that the chosen chat was detached. Refresh to check its state.");
+    detached = true;
+    const parent = await request("PATCH", "/chats/" + encodeURIComponent(rootId) + "/metadata", { branched_from: chosenId, branch_at_message: null, tapestry_standalone: false, tapestry_parent_chat_id: chosenId });
+    if (parent?.id !== rootId || parent?.metadata?.branched_from !== chosenId || parent?.metadata?.branch_at_message != null || parent?.metadata?.tapestry_parent_chat_id !== chosenId || parent?.metadata?.tapestry_standalone === true)
+      throw Error("Lumiverse did not confirm that the old parent moved underneath it.");
+  } catch (error) {
+    throw new ChatPromotionError((detached ? "The chosen chat is now standalone, but the parent change was not fully confirmed. " : "") + (error?.message || "Could not change the parent chat"), detached);
+  }
+}
 
 // src/library-styles.ts
 var LIBRARY_CSS = `
@@ -862,6 +903,79 @@ function createBranchLibrary(parent, adapter) {
     actionDialog?.remove();
     actionDialog = null;
   }
+  function promotionRoot(node) {
+    return adapter.getRoots().find((root) => root.chatId !== node.chatId && indexTree(root).nodes.has(node.chatId));
+  }
+  function promoteDialog(node) {
+    if (actionBusy)
+      return;
+    const original = promotionRoot(node);
+    if (!original)
+      return;
+    closeAction();
+    const character = characterId;
+    actionDialog = element("dialog", "bl-host bl-popup bl-action-dialog");
+    const dialog = actionDialog;
+    dialog.setAttribute("aria-label", "Change parent chat");
+    const body = element("div", "bl-readerbody"), error = element("p", "bl-status");
+    error.setAttribute("role", "alert");
+    body.append(element("strong", "", "Make this the parent chat?"), element("p", "bl-readertext", node.chatName), element("p", "bl-muted", "This replaces “" + original.chatName + "” as the parent. The old parent and the rest of this tree stay beneath it. Every chat keeps its messages."));
+    const actions = element("div", "bl-nav"), cancel = button("Cancel", () => closeAction()), confirm = button("Make parent chat", () => {
+      if (actionBusy)
+        return;
+      actionBusy = true;
+      dialog.setAttribute("aria-busy", "true");
+      confirm.disabled = true;
+      cancel.disabled = true;
+      error.textContent = "";
+      adapter.promote(node, original.chatId).then(() => {
+        if (disposed || characterId !== character)
+          return;
+        closeAction();
+        rootId = node.chatId;
+        selectedId = node.chatId;
+        storyOverride = true;
+        prefs.focus = false;
+        prefs.expanded[node.chatId] = true;
+        limit = 120;
+        if (characterId)
+          prefs.stories[characterId] = node.chatId;
+        save();
+        render();
+        browser.scrollTop = 0;
+      }).catch((reason) => {
+        if (disposed || characterId !== character)
+          return;
+        error.textContent = String(reason.message || reason);
+        error.dataset.error = "true";
+        cancel.disabled = false;
+        if (reason?.detached) {
+          const refresh = button("Refresh library", () => {
+            closeAction();
+            adapter.reload();
+          });
+          body.append(refresh);
+          confirm.disabled = true;
+        } else
+          confirm.disabled = false;
+      }).finally(() => {
+        actionBusy = false;
+        dialog.removeAttribute("aria-busy");
+      });
+    });
+    confirm.classList.add("bl-primary");
+    actions.append(cancel, confirm);
+    body.append(error, actions);
+    dialog.append(body);
+    document.body.append(dialog);
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      if (!actionBusy)
+        closeAction();
+    });
+    dialog.showModal();
+    cancel.focus();
+  }
   function moveDestinations(node) {
     const blocked = indexTree(node).nodes;
     return adapter.getRoots().filter((root) => !blocked.has(root.chatId) && root.chatId !== node.parentId);
@@ -930,6 +1044,8 @@ function createBranchLibrary(parent, adapter) {
     move.classList.add("bl-primary");
     actions.append(cancel, move);
     body.append(error, actions);
+    if (promotionRoot(node))
+      body.append(button("Make this the parent chat", () => promoteDialog(node), "branch"));
     dialog.append(body);
     document.body.append(dialog);
     dialog.addEventListener("cancel", (event) => {
@@ -1005,6 +1121,8 @@ function createBranchLibrary(parent, adapter) {
       entire.classList.add("bl-delete-selected");
       body.append(entire);
     }
+    if (kind === "standalone" && promotionRoot(node))
+      body.append(button("Make this the parent chat", () => promoteDialog(node), "branch"));
     dialog.append(body);
     document.body.append(dialog);
     dialog.addEventListener("cancel", (event) => {
@@ -1747,6 +1865,30 @@ function setup(ctx) {
       if (!Array.isArray(page?.data))
         throw new Error("Lumiverse did not return messages");
       return page.data.map((m) => ({ id: m.id, content: typeof m.content === "string" ? m.content : "" }));
+    },
+    promote: async (node, rootId) => {
+      const character = currentCharacterId;
+      promoteChatInForest(roots, rootId, node.chatId);
+      let complete = false;
+      try {
+        await promoteChat(hostApi, rootId, node.chatId, character);
+        complete = true;
+        if (currentCharacterId === character) {
+          try {
+            roots = moveChatInForest(changeForest(roots, node.chatId, "standalone"), rootId, node.chatId);
+          } catch {}
+        }
+      } catch (error) {
+        if (error?.detached && currentCharacterId === character)
+          roots = changeForest(roots, node.chatId, "standalone");
+        throw error;
+      } finally {
+        if (currentCharacterId === character) {
+          ++treeReqSeq;
+          clearTimeout(autoRefreshTimer);
+          requestTree({ type: "get_tree_for_chat", chatId: complete ? node.chatId : rootId });
+        }
+      }
     },
     move: async (node, parentId) => {
       const character = currentCharacterId;

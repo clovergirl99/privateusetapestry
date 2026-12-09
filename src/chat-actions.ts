@@ -79,3 +79,28 @@ export async function moveChat(request:(method:string,path:string,body?:unknown)
  const result=await request('PATCH','/chats/'+encodeURIComponent(id)+'/metadata',{branched_from:parentId,branch_at_message:null,tapestry_standalone:false,tapestry_parent_chat_id:parentId})
  if(result?.id!==id||result?.metadata?.branched_from!==parentId||result?.metadata?.branch_at_message!=null||result?.metadata?.tapestry_standalone===true||result?.metadata?.tapestry_parent_chat_id!==parentId)throw Error('Lumiverse did not confirm the move. Refresh to check its state.')
 }
+
+export function promoteChatInForest(forest:LibraryNode[],rootId:string,chosenId:string):LibraryNode[]{
+ const original=forest.find(root=>root.chatId===rootId)
+ if(!original||rootId===chosenId||!indexTree(original).nodes.has(chosenId))throw Error('Choose a branch inside the current parent chat. Refresh if it moved.')
+ const changed=moveChatInForest(changeForest(forest,chosenId,'standalone'),rootId,chosenId)
+ const replacement=changed.find(root=>root.chatId===chosenId)!
+ return forest.map(root=>root.chatId===rootId?replacement:changed.find(next=>next.chatId===root.chatId)!).filter(Boolean)
+}
+export class ChatPromotionError extends Error {
+ constructor(message:string,public detached:boolean){super(message)}
+}
+export async function promoteChat(request:(method:string,path:string,body?:unknown)=>Promise<any>,rootId:string,chosenId:string,characterId:string|null){
+ if(rootId===chosenId)throw new ChatPromotionError('This chat is already the parent.',false)
+ let detached=false
+ try{
+   const read=async(id:string)=>{const chat=await request('GET','/chats/'+encodeURIComponent(id));if(chat?.id!==id||(characterId&&chat.character_id!==characterId))throw Error('A chat changed. Refresh before changing the parent.');return chat}
+   const original=await read(rootId),chosen=await read(chosenId)
+   if(original.character_id!==chosen.character_id)throw Error('The chats must belong to the same character.')
+   const result=await request('PATCH','/chats/'+encodeURIComponent(chosenId)+'/metadata',{branched_from:null,branch_at_message:null,tapestry_standalone:true,tapestry_parent_chat_id:null})
+   if(result?.id!==chosenId||result?.metadata?.branched_from||result?.metadata?.branch_at_message||result?.metadata?.tapestry_standalone!==true||result?.metadata?.tapestry_parent_chat_id!=null)throw Error('Lumiverse did not confirm that the chosen chat was detached. Refresh to check its state.')
+   detached=true
+   const parent=await request('PATCH','/chats/'+encodeURIComponent(rootId)+'/metadata',{branched_from:chosenId,branch_at_message:null,tapestry_standalone:false,tapestry_parent_chat_id:chosenId})
+   if(parent?.id!==rootId||parent?.metadata?.branched_from!==chosenId||parent?.metadata?.branch_at_message!=null||parent?.metadata?.tapestry_parent_chat_id!==chosenId||parent?.metadata?.tapestry_standalone===true)throw Error('Lumiverse did not confirm that the old parent moved underneath it.')
+ }catch(error:any){throw new ChatPromotionError((detached?'The chosen chat is now standalone, but the parent change was not fully confirmed. ':'')+(error?.message||'Could not change the parent chat'),detached)}
+}

@@ -1,6 +1,6 @@
 import { deleteSelectedMessages, removeMessagesFromForest } from './message-actions'
 import { indexTree } from './library-model'
-import { changeForest, mutateChat, mostRecentChat, deleteChatTree, moveChat, moveChatInForest } from './chat-actions'
+import { changeForest, mutateChat, mostRecentChat, deleteChatTree, moveChat, moveChatInForest, promoteChat, promoteChatInForest } from './chat-actions'
 import { createBranchLibrary } from './library'
 // src/frontend.ts — Tapestry
 //
@@ -486,6 +486,23 @@ export function setup(ctx: SpindleFrontendContext) {
       const page=await hostApi('GET','/chats/'+encodeURIComponent(chatId)+'/messages?limit='+limit+'&offset='+offset)
       if(!Array.isArray(page?.data))throw new Error('Lumiverse did not return messages')
       return page.data.map(m=>({id:m.id,content:typeof m.content==='string'?m.content:''}))
+    },
+    promote: async (node, rootId) => {
+      const character=currentCharacterId
+      promoteChatInForest(roots,rootId,node.chatId)
+      let complete=false
+      try {
+        await promoteChat(hostApi,rootId,node.chatId,character)
+        complete=true
+        if(currentCharacterId===character){try{roots=moveChatInForest(changeForest(roots,node.chatId,'standalone'),rootId,node.chatId)}catch{/* The fresh tree below is authoritative if live data changed during the request. */}}
+      }catch(error:any){if(error?.detached&&currentCharacterId===character)roots=changeForest(roots,node.chatId,'standalone');throw error}
+      finally {
+        if(currentCharacterId===character){
+          ++treeReqSeq
+          clearTimeout(autoRefreshTimer)
+          requestTree({type:'get_tree_for_chat',chatId:complete?node.chatId:rootId})
+        }
+      }
     },
     move: async (node, parentId) => {
       const character=currentCharacterId

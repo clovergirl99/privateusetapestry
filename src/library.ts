@@ -10,6 +10,7 @@ interface Adapter {
   branch:(node:LibraryNode,msg:LibraryMessage,swipe:number)=>Promise<void>
   rename:(node:LibraryNode,name:string)=>Promise<void>
   deleteMessages:(node:LibraryNode,ids:string[])=>Promise<{removed:string[]}>
+  promote:(node:LibraryNode,rootId:string)=>Promise<void>
   move:(node:LibraryNode,parentId:string)=>Promise<void>
   removeTree:(node:LibraryNode,ids:string[])=>Promise<void>
   remove:(node:LibraryNode)=>Promise<void>;standalone:(node:LibraryNode)=>Promise<void>
@@ -164,6 +165,30 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
     }finally{messageDeleteBusy=false;if(!disposed&&popupRequested)renderReader()}
   }
   function closeAction(){if(actionDialog?.open)actionDialog.close();actionDialog?.remove();actionDialog=null}
+  function promotionRoot(node:LibraryNode){return adapter.getRoots().find(root=>root.chatId!==node.chatId&&indexTree(root).nodes.has(node.chatId))}
+  function promoteDialog(node:LibraryNode){
+    if(actionBusy)return
+    const original=promotionRoot(node)
+    if(!original)return
+    closeAction();const character=characterId;actionDialog=element('dialog','bl-host bl-popup bl-action-dialog');const dialog=actionDialog
+    dialog.setAttribute('aria-label','Change parent chat')
+    const body=element('div','bl-readerbody'),error=element('p','bl-status');error.setAttribute('role','alert')
+    body.append(element('strong','','Make this the parent chat?'),element('p','bl-readertext',node.chatName),element('p','bl-muted','This replaces “'+original.chatName+'” as the parent. The old parent and the rest of this tree stay beneath it. Every chat keeps its messages.'))
+    const actions=element('div','bl-nav'),cancel=button('Cancel',()=>closeAction()),confirm=button('Make parent chat',()=>{
+      if(actionBusy)return;actionBusy=true;dialog.setAttribute('aria-busy','true');confirm.disabled=true;cancel.disabled=true;error.textContent=''
+      void adapter.promote(node,original.chatId).then(()=>{
+        if(disposed||characterId!==character)return
+        closeAction();rootId=node.chatId;selectedId=node.chatId;storyOverride=true;prefs.focus=false;prefs.expanded[node.chatId]=true;limit=120
+        if(characterId)prefs.stories[characterId]=node.chatId
+        save();render();browser.scrollTop=0
+      }).catch(reason=>{
+        if(disposed||characterId!==character)return
+        error.textContent=String(reason.message||reason);error.dataset.error='true';cancel.disabled=false
+        if(reason?.detached){const refresh=button('Refresh library',()=>{closeAction();adapter.reload()});body.append(refresh);confirm.disabled=true}else confirm.disabled=false
+      }).finally(()=>{actionBusy=false;dialog.removeAttribute('aria-busy')})
+    });confirm.classList.add('bl-primary');actions.append(cancel,confirm);body.append(error,actions);dialog.append(body);document.body.append(dialog)
+    dialog.addEventListener('cancel',event=>{event.preventDefault();if(!actionBusy)closeAction()});dialog.showModal();cancel.focus()
+  }
   function moveDestinations(node:LibraryNode){const blocked=indexTree(node).nodes;return adapter.getRoots().filter(root=>!blocked.has(root.chatId)&&root.chatId!==node.parentId)}
   function moveDialog(node:LibraryNode){
     const destinations=moveDestinations(node)
@@ -185,7 +210,7 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
         const parent=adapter.getRoots().find(r=>r.chatId===target);if(parent)limit=Math.max(120,visibleBranches(parent,prefs,adapter.getActiveChat()).rows.findIndex(n=>n.chatId===node.chatId)+1)
         save();render();grid.querySelector<HTMLElement>('[data-chat-id="'+CSS.escape(node.chatId)+'"]')?.scrollIntoView({block:'nearest'})
       }).catch(reason=>{if(disposed||characterId!==character)return;error.textContent=String(reason.message||reason);error.dataset.error='true';move.disabled=false;cancel.disabled=false;select.disabled=false}).finally(()=>{actionBusy=false;dialog.removeAttribute('aria-busy')})
-    });move.classList.add('bl-primary');actions.append(cancel,move);body.append(error,actions);dialog.append(body);document.body.append(dialog)
+    });move.classList.add('bl-primary');actions.append(cancel,move);body.append(error,actions);if(promotionRoot(node))body.append(button('Make this the parent chat',()=>promoteDialog(node),'branch'));dialog.append(body);document.body.append(dialog)
     dialog.addEventListener('cancel',event=>{event.preventDefault();if(!actionBusy)closeAction()});dialog.showModal();select.focus()
   }
   function confirmAction(node:LibraryNode,kind:'delete'|'delete-tree'|'standalone'){
@@ -211,6 +236,7 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
       }).finally(()=>{actionBusy=false;dialog.removeAttribute('aria-busy')})
     });confirm.classList.add(deleting?'bl-danger':'bl-primary');actions.append(cancel,confirm);body.append(error,actions)
     if(kind==='delete'&&node.children.length){const entire=button('Delete chat and all branches',()=>confirmAction(node,'delete-tree'),'branch');entire.classList.add('bl-delete-selected');body.append(entire)}
+    if(kind==='standalone'&&promotionRoot(node))body.append(button('Make this the parent chat',()=>promoteDialog(node),'branch'))
     dialog.append(body);document.body.append(dialog)
     dialog.addEventListener('cancel',event=>{event.preventDefault();if(!actionBusy)closeAction()});dialog.showModal();cancel.focus()
   }

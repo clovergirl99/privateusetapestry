@@ -2,6 +2,12 @@
 
 A compact library of your character’s chat branches, based on [BitHappy’s Tapestry](https://github.com/BitHappy/Tapestry). Runs inside Lumiverse on desktop and mobile.
 
+## v1.6.0
+
+A branch’s **Make standalone** dialog now also offers **Make this the parent chat**. The same option is available from its Move dialog. Confirming promotes that branch to replace the current parent; the old parent moves under it and all chats retain their messages. The branch’s own children stay with it, and the rest of the old tree keeps its existing structure below the old parent. Unrelated chat trees are unchanged.
+
+The new parent is selected in the dropdown and restored after reload. The active conversation is not switched. Parent changes are applied in an order that breaks the old link before attaching the former parent, preventing a cycle. If the second update cannot be confirmed, the dialog reports the intermediate standalone state and offers Refresh rather than pretending the whole change succeeded.
+
 ## v1.5.0
 
 The move icon beside Rename opens **Move chat**, where you choose another parent chat for this character. The chat keeps all of its messages and its nested branches move with it. The destination is selected after saving, while the active conversation stays unchanged. Moving a standalone parent beneath another parent is supported too.
