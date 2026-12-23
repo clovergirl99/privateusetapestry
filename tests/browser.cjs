@@ -33,16 +33,11 @@ const server=http.createServer(async(req,res)=>{let data='';for await(const chun
 (async()=>{await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});try{for(const width of [390,1100]){
  layout=undefined;renames=[];branches=[];reads=0;deletions=[];detaches=[];failDelete=false;messageDeletes=[];deletedMessages={};failMessageDelete=false;chatMetadata={};const page=await browser.newPage({viewport:{width,height:900},isMobile:width===390,hasTouch:width===390});const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:'+server.address().port);
  await page.locator('.bl-branch').first().waitFor();await page.waitForFunction(()=>document.querySelectorAll('.bl-branch').length===120);
- const coverToggle=()=>page.getByRole('button',{name:'Show book cover',exact:true});
- assert.equal(await page.locator('.bl-book-cover').isVisible(),true,'book cover starts enabled');
- const initialCards=await page.locator('.bl-branch').evaluateAll(cards=>cards.map(card=>card.dataset.chatId));
- await coverToggle().click();assert.equal(await page.locator('.bl-book-cover').isVisible(),false,'single-page mode hides the cover');
- assert.deepEqual(await page.locator('.bl-branch').evaluateAll(cards=>cards.map(card=>card.dataset.chatId)),initialCards,'switching layouts keeps every visible parent and branch');
- const singleGeometry=await page.locator('.bl-book-page').evaluate(page=>({page:page.getBoundingClientRect().width,book:page.parentElement.getBoundingClientRect().width}));assert.ok(singleGeometry.page>singleGeometry.book*.85,'cards-only page uses the available width');
- await page.waitForFunction(()=>!document.querySelector('.bl-status').textContent);await page.evaluate(()=>window.remount());await page.locator('.bl-branch').first().waitFor();
- assert.equal(await coverToggle().getAttribute('aria-pressed'),'false','single-page preference survives extension restart');
- assert.equal(await page.locator('.bl-book-cover').isVisible(),false);
- await coverToggle().click();assert.equal(await page.locator('.bl-book-cover').isVisible(),true,'book layout can be restored');
+ assert.equal(await page.getByRole('button',{name:'Show book cover',exact:true}).count(),0,'cover toggle is removed');
+ assert.equal(await page.locator('.bl-book-cover,.bl-book-page,.bl-book').count(),0,'no cover or outer page-frame wrappers');
+ assert.equal(await page.locator('.bl-parent-emblem').count(),1,'only the parent card has a book emblem');
+ assert.equal(await page.locator('.bl-branch[data-root=true] .bl-tag .bl-parent-emblem').count(),1,'emblem sits beside the original/parent chat label');
+ assert.equal(await page.locator('.bl-grid').evaluate(e=>getComputedStyle(e).display),'grid','original card grid is retained');
  const edge=await page.locator('.bl-head').evaluate(e=>{const p=document.querySelector('#panel').getBoundingClientRect(),r=e.getBoundingClientRect();return{left:r.left-p.left,top:r.top-p.top,width:r.width-p.width}});assert.deepEqual(edge,{left:0,top:0,width:0},'header is flush with the panel, without the outer white frame');
  assert.equal(await page.locator('.bl-host').first().getAttribute('data-compact'),'true');assert.equal(await page.getByRole('dialog',{name:'Chat reader'}).isVisible(),false);assert.equal(await page.locator('.ctv-header').isVisible(),false);
  assert.ok(await page.locator('.bl-grid [data-chat-id^="child-"]').count()>0,'nested branches are included by default');
