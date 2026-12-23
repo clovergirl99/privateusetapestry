@@ -103,7 +103,7 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
       const card=element('article','bl-branch');card.dataset.chatId=node.chatId;card.dataset.selected=String(selectedId===node.chatId);card.dataset.root=String(node.chatId===rootId)
       const pick=button(node.chatName||'Untitled chat',()=>select(node));pick.className='bl-select';pick.replaceChildren();pick.setAttribute('aria-pressed',String(selectedId===node.chatId))
       const parentId=index.parents.get(node.chatId),parentNode=parentId?index.nodes.get(parentId):null
-      const tag=element('span','bl-tag',node.chatId===active?'● Current chat':!node.parentId?'Original chat':'Branch');if(node.chatId===rootId){const emblem=element('span','bl-parent-emblem');emblem.setAttribute('aria-hidden','true');emblem.append(svg('book'));tag.prepend(emblem)}pick.append(tag)
+      const tag=element('span','bl-tag',node.chatId===active?'● Current chat':!node.parentId?'Parent chat':'Branch');if(node.chatId===rootId){const emblem=element('span','bl-parent-emblem');emblem.setAttribute('aria-hidden','true');emblem.append(svg('book'));tag.prepend(emblem)}pick.append(tag)
       pick.append(element('span','bl-name',node.chatName||'Untitled chat'))
       if(parentNode){const parentLabel=element('span','bl-parent','↳ '+parentNode.chatName);parentLabel.title='Branched from '+parentNode.chatName;pick.append(parentLabel)}
       pick.append(element('span','bl-meta',`${node.messages.length} messages${node.forkAtIndex!=null?' · From #'+(node.forkAtIndex+1):''}`))

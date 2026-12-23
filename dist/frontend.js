@@ -703,7 +703,7 @@ function createBranchLibrary(parent, adapter) {
       pick.replaceChildren();
       pick.setAttribute("aria-pressed", String(selectedId === node.chatId));
       const parentId = index.parents.get(node.chatId), parentNode = parentId ? index.nodes.get(parentId) : null;
-      const tag = element("span", "bl-tag", node.chatId === active ? "● Current chat" : !node.parentId ? "Original chat" : "Branch");
+      const tag = element("span", "bl-tag", node.chatId === active ? "● Current chat" : !node.parentId ? "Parent chat" : "Branch");
       if (node.chatId === rootId) {
         const emblem = element("span", "bl-parent-emblem");
         emblem.setAttribute("aria-hidden", "true");
