@@ -18,6 +18,7 @@ interface Adapter {
   reload:()=>void;fullscreen:()=>void;addStyle:(css:string)=>unknown
 }
 const icons:Record<string,string>={
+  book:'M12 8v13|M2 5h5a5 5 0 0 1 5 3 5 5 0 0 1 5-3h5v14h-5a5 5 0 0 0-5 2 5 5 0 0 0-5-2H2z|M12 2v2|M5 1l1 2|M19 1l-1 2',
   branch:'M6 3v12a4 4 0 0 0 4 4h8|M6 9h8a4 4 0 0 0 4-4V3|M3 3h6|M15 3h6|M15 16l3 3-3 3',
   down:'M6 9l6 6 6-6',right:'M9 6l6 6-6 6',left:'M15 6l-6 6 6 6',close:'M6 6l12 12|M6 18L18 6',
   select:'M3 6l2 2 4-4|M11 6h10|M3 14l2 2 4-4|M11 14h10|M11 21h10',
@@ -45,13 +46,14 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
   const count=element('span','bl-count'),current=button('Current chat',()=>showCurrent(),'locate')
   const focus=button('Focus current path',()=>{prefs.focus=!prefs.focus;prefs.allBranches=false;limit=120;save();render()},'branch',true)
   const compact=button('Compact cards',()=>{prefs.compact=!prefs.compact;save();render()},'compact',true)
+  const bookView=button('Show book cover',()=>{prefs.book=!prefs.book;save();render()},'book',true)
   const collapse=button('Collapse all branches',()=>{if(activeRoot){for(const id of indexTree(activeRoot).nodes.keys())prefs.expanded[id]=false;prefs.expanded[activeRoot.chatId]=true;}prefs.focus=false;prefs.allBranches=false;limit=120;save();render()},'collapse',true)
   const all=button('All',()=>{prefs.allBranches=true;prefs.focus=false;limit=120;save();render()})
   all.setAttribute('aria-label','Show all branches');all.title='Show every branch, including nested branches'
-  toolbar.append(count,all,current,focus,compact,collapse)
+  toolbar.append(count,all,current,focus,bookView,compact,collapse)
   const main=element('div','bl-main'),browser=element('div','bl-browser'),grid=element('div','bl-grid'),reader=element('dialog','bl-host bl-popup')
   reader.setAttribute('aria-label','Chat reader');reader.hidden=true;document.body.append(reader)
-  browser.append(grid);main.append(browser);host.append(head,toolbar,status,main)
+  const cover=element('aside','bl-book-cover'),seal=element('div','bl-book-seal'),bookName=element('h2','bl-book-name','Branch Library'),bookCount=element('div','bl-book-count'),page=element('section','bl-book-page');seal.setAttribute('aria-hidden','true');seal.append(svg('book'));cover.append(seal,bookName,bookCount);page.append(element('div','bl-book-page-title','✧ Parent chat & branches ✧'),browser);main.classList.add('bl-book');browser.append(grid);main.append(cover,page);host.append(head,toolbar,status,main)
   const store=layoutStore();let prefs:LibraryPrefs=cleanPrefs(null),ready=false,disposed=false,writeQueue=Promise.resolve(),saveError='',saving=0
   let activeRoot:LibraryNode|null=null,rootId='',characterId='',selectedId='',messagePosition=-1,limit=120,previewToken=0,loadError=''
   let latestRoots:LibraryNode[]=[],lastActive:string|null=null,storyOverride=false,renaming:string|null=null
@@ -83,15 +85,16 @@ export function createBranchLibrary(parent:HTMLElement,adapter:Adapter){
     queueMicrotask(()=>{if(input.isConnected){input.focus();input.select()}})
   }
   function render(){if(disposed)return
+    host.dataset.book=String(prefs.book);bookView.setAttribute('aria-pressed',String(prefs.book));bookView.title=prefs.book?'Hide book cover — cards-only page':'Show book cover — open-book layout'
     const roots=adapter.getRoots(),active=adapter.getActiveChat(),character=adapter.getCharacter()||''
     const characterChanged=character!==characterId
     if(characterChanged){closeReader();closeAction();characterId=character;rootId=ready?(prefs.stories[character]||''):'';selectedId='';limit=120;messagePosition=-1;storyOverride=!!rootId;textCache.clear();reader.hidden=true}
     if(roots!==latestRoots){textCache.clear();latestRoots=roots}
     if(lastActive!==active){if(lastActive!==null)storyOverride=false;lastActive=active}
-    if(!roots.length){grid.replaceChildren(element('div','bl-empty','Open a character chat to browse its branches.'));reader.hidden=true;story.replaceChildren();count.textContent='';return}
+    if(!roots.length){bookName.textContent='Branch Library';bookCount.textContent='Open a character chat';grid.replaceChildren(element('div','bl-empty','Open a character chat to browse its branches.'));reader.hidden=true;story.replaceChildren();count.textContent='';return}
     if(!storyOverride){const matching=roots.find(r=>indexTree(r).nodes.has(active||''));rootId=matching?.chatId||prefs.stories[character]||rootId}
     activeRoot=parentChat(roots,rootId,active)!
-    rootId=activeRoot.chatId
+    rootId=activeRoot.chatId;bookName.textContent=activeRoot.chatName||'Untitled chat';bookCount.textContent=(indexTree(activeRoot).nodes.size-1)+' branches'
     const {index,rows}=visibleBranches(activeRoot,prefs,active)
     if(!index.nodes.has(selectedId)){selectedId=index.nodes.has(active||'')?active!:roots[0].chatId;messagePosition=-1}
     story.replaceChildren();for(const r of roots){const option=element('option','',r.chatName||'Untitled chat');option.value=r.chatId;story.append(option)}story.value=rootId

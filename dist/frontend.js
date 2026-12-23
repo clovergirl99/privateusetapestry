@@ -12,7 +12,7 @@ function cleanPrefs(raw) {
       if (typeof v === "string" && key !== "__proto__")
         stories[key] = v;
   }
-  return { compact: typeof r.compact === "boolean" ? r.compact : true, allBranches: typeof r.allBranches === "boolean" ? r.allBranches : true, focus: r.focus === true, previewOpen: r.previewOpen === true, expanded, stories };
+  return { book: r.book !== false, compact: typeof r.compact === "boolean" ? r.compact : true, allBranches: typeof r.allBranches === "boolean" ? r.allBranches : true, focus: r.focus === true, previewOpen: r.previewOpen === true, expanded, stories };
 }
 function indexTree(root) {
   const nodes = new Map, parents = new Map, depths = new Map, descendants = new Map;
@@ -380,10 +380,36 @@ var LIBRARY_CSS = `
 @media(max-width:600px){.bl-host.bl-popup{width:calc(100vw - 16px);max-width:calc(100vw - 16px);height:calc(100dvh - 24px);max-height:calc(100dvh - 24px)}.bl-host.bl-action-dialog{height:auto}.bl-popup .bl-readerbody{padding:12px}.bl-thread-message{padding:10px}}
 .bl-message-selection{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 12px;border-top:1px solid var(--bl-line);background:var(--bl-soft);flex:0 0 auto}.bl-selection-count{display:flex;align-items:center;gap:7px;margin-right:auto;font-size:12px;white-space:nowrap}.bl-selection-count input,.bl-msg-checkbox{width:16px;height:16px;margin:0;accent-color:var(--bl-accent);flex:0 0 auto}.bl-thread-message[data-selected=true]{border-color:var(--bl-accent);box-shadow:inset 0 0 0 1px var(--bl-accent);background:var(--bl-soft)}.bl-delete-selected{color:var(--lumiverse-error,#b34356)!important}.bl-selection-question{flex:1 0 100%;font-size:12px}.bl-selection-error{flex:1 0 100%;margin:0;color:var(--lumiverse-error,#b34356);font-size:12px;overflow-wrap:anywhere}
 @media(prefers-reduced-motion:reduce){.bl-host *{scroll-behavior:auto!important}}
+
+/* An open-book shell; the cards retain their existing styles and palette. */
+.bl-main.bl-book{position:relative;display:grid;grid-template-columns:minmax(0,0.85fr) minmax(0,1.15fr);gap:14px;padding:10px;border:4px double var(--bl-line);border-radius:10px;background:var(--bl-bg);margin:8px;min-height:0;overflow:hidden;box-shadow:inset 0 0 0 3px var(--bl-paper)}
+.bl-main.bl-book::after{content:'';position:absolute;top:7px;bottom:7px;left:calc((100% - 34px)*.425 + 17px);width:14px;pointer-events:none;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--bl-text) 12%,transparent),transparent)}
+.bl-book-cover,.bl-book-page{min-width:0;min-height:0;border:3px double var(--bl-line);background:var(--bl-paper);position:relative}
+.bl-book-cover{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:35px 18px;overflow:auto;text-align:center;box-shadow:inset -9px 0 16px -15px var(--bl-text)}
+.bl-book-cover::before{content:'✦';position:absolute;left:18px;top:0;width:24px;height:62px;padding-top:12px;color:var(--bl-paper);background:var(--bl-accent);clip-path:polygon(0 0,100% 0,100% 100%,50% 80%,0 100%);font-size:14px}
+.bl-book-seal{width:min(200px,70%);aspect-ratio:1;display:grid;place-items:center;border:1px solid var(--bl-line);border-radius:50%;outline:1px solid var(--bl-line);outline-offset:8px;color:var(--bl-accent);margin:22px 0}
+.bl-book-seal svg{width:65%;height:65%;stroke-width:.8}
+.bl-book-name{font:inherit;font-size:clamp(17px,2.4vw,27px);font-weight:600;line-height:1.45;margin:0;overflow-wrap:anywhere}
+.bl-book-count{font-size:12px;color:var(--bl-dim);letter-spacing:.04em}
+.bl-book-count::before,.bl-book-count::after{content:' ◆ ';color:var(--bl-accent);padding:0 8px}
+.bl-book-page{display:flex;flex-direction:column;overflow:hidden;box-shadow:inset 9px 0 16px -15px var(--bl-text)}
+.bl-book-page-title{padding:10px;text-align:center;font-size:13px;letter-spacing:.1em;border-bottom:1px solid var(--bl-line);flex:none}
+.bl-book-page>.bl-browser{min-height:0;flex:1}
+@container(max-width:650px){
+ .bl-main.bl-book{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:9px;margin:6px;padding:7px}
+ .bl-main.bl-book::after{display:none}
+ .bl-book-cover{display:grid;grid-template-columns:48px minmax(0,1fr);gap:4px 16px;padding:12px 15px;text-align:left;overflow:visible}
+ .bl-book-cover::before{display:none}.bl-book-seal{width:38px;margin:0;grid-row:1/3;outline-offset:3px}.bl-book-name{font-size:15px}.bl-book-count{font-size:10px}.bl-book-count::before,.bl-book-count::after{content:'';padding:0}.bl-book-page-title{padding:7px;font-size:11px}
+}
+
+
+.bl-host[data-book=false] .bl-main.bl-book{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:0}
+.bl-host[data-book=false] .bl-book-cover,.bl-host[data-book=false] .bl-main.bl-book::after{display:none}
 `;
 
 // src/library.ts
 var icons = {
+  book: "M12 8v13|M2 5h5a5 5 0 0 1 5 3 5 5 0 0 1 5-3h5v14h-5a5 5 0 0 0-5 2 5 5 0 0 0-5-2H2z|M12 2v2|M5 1l1 2|M19 1l-1 2",
   branch: "M6 3v12a4 4 0 0 0 4 4h8|M6 9h8a4 4 0 0 0 4-4V3|M3 3h6|M15 3h6|M15 16l3 3-3 3",
   down: "M6 9l6 6 6-6",
   right: "M9 6l6 6-6 6",
@@ -458,6 +484,11 @@ function createBranchLibrary(parent, adapter) {
     save();
     render();
   }, "compact", true);
+  const bookView = button("Show book cover", () => {
+    prefs.book = !prefs.book;
+    save();
+    render();
+  }, "book", true);
   const collapse = button("Collapse all branches", () => {
     if (activeRoot) {
       for (const id of indexTree(activeRoot).nodes.keys())
@@ -479,13 +510,19 @@ function createBranchLibrary(parent, adapter) {
   });
   all.setAttribute("aria-label", "Show all branches");
   all.title = "Show every branch, including nested branches";
-  toolbar.append(count, all, current, focus, compact, collapse);
+  toolbar.append(count, all, current, focus, bookView, compact, collapse);
   const main = element("div", "bl-main"), browser = element("div", "bl-browser"), grid = element("div", "bl-grid"), reader = element("dialog", "bl-host bl-popup");
   reader.setAttribute("aria-label", "Chat reader");
   reader.hidden = true;
   document.body.append(reader);
+  const cover = element("aside", "bl-book-cover"), seal = element("div", "bl-book-seal"), bookName = element("h2", "bl-book-name", "Branch Library"), bookCount = element("div", "bl-book-count"), page = element("section", "bl-book-page");
+  seal.setAttribute("aria-hidden", "true");
+  seal.append(svg("book"));
+  cover.append(seal, bookName, bookCount);
+  page.append(element("div", "bl-book-page-title", "✧ Parent chat & branches ✧"), browser);
+  main.classList.add("bl-book");
   browser.append(grid);
-  main.append(browser);
+  main.append(cover, page);
   host.append(head, toolbar, status, main);
   const store = layoutStore();
   let prefs = cleanPrefs(null), ready = false, disposed = false, writeQueue = Promise.resolve(), saveError = "", saving = 0;
@@ -632,6 +669,9 @@ function createBranchLibrary(parent, adapter) {
   function render() {
     if (disposed)
       return;
+    host.dataset.book = String(prefs.book);
+    bookView.setAttribute("aria-pressed", String(prefs.book));
+    bookView.title = prefs.book ? "Hide book cover — cards-only page" : "Show book cover — open-book layout";
     const roots = adapter.getRoots(), active = adapter.getActiveChat(), character = adapter.getCharacter() || "";
     const characterChanged = character !== characterId;
     if (characterChanged) {
@@ -656,6 +696,8 @@ function createBranchLibrary(parent, adapter) {
       lastActive = active;
     }
     if (!roots.length) {
+      bookName.textContent = "Branch Library";
+      bookCount.textContent = "Open a character chat";
       grid.replaceChildren(element("div", "bl-empty", "Open a character chat to browse its branches."));
       reader.hidden = true;
       story.replaceChildren();
@@ -668,6 +710,8 @@ function createBranchLibrary(parent, adapter) {
     }
     activeRoot = parentChat(roots, rootId, active);
     rootId = activeRoot.chatId;
+    bookName.textContent = activeRoot.chatName || "Untitled chat";
+    bookCount.textContent = indexTree(activeRoot).nodes.size - 1 + " branches";
     const { index, rows } = visibleBranches(activeRoot, prefs, active);
     if (!index.nodes.has(selectedId)) {
       selectedId = index.nodes.has(active || "") ? active : roots[0].chatId;

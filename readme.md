@@ -2,6 +2,10 @@
 
 A compact library of your character’s chat branches, based on [BitHappy’s Tapestry](https://github.com/BitHappy/Tapestry). Runs inside Lumiverse on desktop and mobile.
 
+## v1.7.0 — book and single-page layouts
+
+The book icon switches between an open-book layout with a decorative cover page and a single cards-only page. Both retain the original parent/branch cards, previews, popup reader and all chat actions. Colours and fonts follow your current theme. Your layout choice is saved in the existing account-level layout settings and survives reloads and updates. On narrow screens the cover becomes a compact heading when enabled; turning it off gives the entire page to your cards.
+
 ## v1.6.1
 
 Card action rows have tighter spacing and smaller buttons. The down-to-bottom icon opens that card’s chat at its latest message; empty chats are opened normally.
